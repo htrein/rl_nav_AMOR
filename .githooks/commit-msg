@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Git hook para validação de Conventional Commits
+# Garante que todo commit siga o padrão: <tipo>(<escopo opcional>): <descrição>
+
+commit_msg_file="$1"
+commit_msg=$(head -n 1 "$commit_msg_file")
+
+# Ignora commits automáticos do Git (merge, revert, squash)
+if [[ "$commit_msg" =~ ^(Merge|Revert|fixup!|squash!) ]]; then
+    exit 0
+fi
+
+# Regex estrita de Conventional Commits
+# Tipos permitidos: feat, fix, docs, refactor, test, chore, perf, ci, build
+pattern="^(feat|fix|docs|refactor|test|chore|perf|ci|build)(\([a-zA-Z0-9_\-\./]+\))?!?: .+$"
+
+if ! [[ "$commit_msg" =~ $pattern ]]; then
+    echo -e "\n\033[0;31mERRO: Mensagem de commit fora do padrao permitido!\033[0m"
+    echo -e "Sua mensagem: \033[1;33m\"$commit_msg\"\033[0m\n"
+    echo -e "\033[1mO commit DEVE seguir o padrão Conventional Commits:\033[0m"
+    echo -e "  \033[0;32m<tipo>(<escopo-opcional>): <descrição curta>\033[0m\n"
+    echo -e "\033[1mTipos permitidos:\033[0m"
+    echo -e "  \033[0;36mfeat\033[0m     - Nova funcionalidade"
+    echo -e "  \033[0;36mfix\033[0m      - Correção de bug"
+    echo -e "  \033[0;36mdocs\033[0m     - Alterações em documentação ou README"
+    echo -e "  \033[0;36mrefactor\033[0m - Refatoração que não altera comportamento externo"
+    echo -e "  \033[0;36mtest\033[0m     - Adição ou ajuste de testes"
+    echo -e "  \033[0;36mchore\033[0m    - Tarefas de manutenção, configs, hooks, gitignore"
+    echo -e "  \033[0;36mperf\033[0m     - Otimizações de desempenho / tensores GPU"
+    echo -e "  \033[0;36mci\033[0m       - Automações ou pipelines de CI/CD\n"
+    echo -e "\033[1mExemplos válidos:\033[0m"
+    echo -e "  feat(husky): add yellow visual heading indicator"
+    echo -e "  fix(ros2): resolve timestamp sync in rviz relay"
+    echo -e "  docs(readme): update execution instructions\n"
+    exit 1
+fi
+
+exit 0

@@ -1,0 +1,152 @@
+# AMOR-Nav: Autonomous Mobile Robot Navigation with Isaac Lab
+
+Repositório de pesquisa em Aprendizado por Reforço (RL) para navegação robótica autônoma utilizando a plataforma Clearpath Husky A200 (quatro rodas skid-steer) e o framework NVIDIA Isaac Lab.
+
+<p align="center">
+  <img src="docs/media/husky_sim.gif" alt="Husky Sim Navigation" width="550"/>
+  <br>
+  <em>Navegação autônoma em tempo real no Isaac Sim (Kit GUI / RTX) com o Husky A200.</em>
+</p>
+
+<p align="center">
+  <img src="docs/media/trajectory.gif" alt="Husky Nav Trajectory" width="450"/>
+  <br>
+  <em>Trajetória autônoma 2D avaliada e varredura LiDAR aprendidas via PPO no Isaac Lab.</em>
+</p>
+
+* **Pesquisa Teórica**: Proposta conceitual sobre navegação adaptativa multiobjetivo em [Plano de Pesquisa](docs/PLANO_DE_PESQUISA.md).
+* **Guia Técnico**: Procedimentos de simulação, pipeline USD e resolução de problemas em [Tutorial Técnico Isaac Lab](docs/TUTORIAL_ISAACLAB.md).
+* **Atribuição e Origem**: Rastreabilidade entre literatura (ETH Zurich, Clearpath) e desenvolvimento próprio em [Atribuição e Origem](docs/ATRIBUICAO_E_ORIGEM.md).
+
+---
+
+## 1. Visão Geral da Arquitetura
+
+O projeto integra:
+1. **NVIDIA Omniverse / Isaac Sim**: Simulação física (PhysX/Newton) e renderização RTX.
+2. **Isaac Lab**: Framework de RL vetorizado em GPU (Manager-Based RL).
+3. **RSL-RL (ETH Zurich)**: Biblioteca para treinamento on-policy com PPO.
+4. **Clearpath Husky A200**: Plataforma móvel terrestre skid-steer com quatro rodas tracionadas.
+
+---
+
+## 2. Estrutura do Repositório
+
+```text
+rl/
+├── docs/                     # Documentação técnica, proposta teórica e mídias
+│   ├── media/                # Demonstrações visuais (GIFs, diagramas)
+│   ├── PLANO_DE_PESQUISA.md  # Proposta teórica de navegação contextual
+│   ├── TUTORIAL_ISAACLAB.md  # Manual do Isaac Lab e troubleshooting
+│   └── ATRIBUICAO_E_ORIGEM.md # Matriz de proveniência de código e citações
+├── README.md                 # Guia principal de inicialização
+├── CONTRIBUTING.md           # Padrões de commit e contribuição
+├── LICENSE                   # Licença BSD-3-Clause
+├── .gitignore                # Regras de exclusão de artefatos locais
+├── setup.sh                  # Script de instalação e configuração do ambiente
+│
+└── rl_nav/                   # Pacote de código do ambiente
+    ├── ext/husky/            # Descrições URDF e USD do Husky A200
+    ├── pyproject.toml        # Dependências do projeto (uv)
+    ├── src/
+    │   └── rl_nav/
+    │       └── tasks/
+    │           └── nav/
+    │               ├── config/husky/ # Configurações da cena, robô e MDP
+    │               └── mdp/          # Funções de recompensa e observação
+    └── scripts/
+        └── tools/            # Scripts de avaliação, playback e ponte ROS 2
+```
+
+---
+
+## 3. Instalação e Configuração
+
+### Instalação Automática
+Para configurar o ambiente completo em uma máquina com drivers NVIDIA compatíveis:
+```bash
+git clone git@github.com:htrein/rl_nav_AMOR.git
+cd rl_nav_AMOR
+./setup.sh
+```
+
+### Instalação Manual (caso o Isaac Lab já esteja instalado)
+```bash
+cd rl_nav
+uv sync
+```
+
+---
+
+## 4. Execução do Projeto
+
+Os comandos de execução devem ser executados a partir do diretório `rl_nav`:
+```bash
+cd rl_nav
+```
+
+### 1. Listar Ambientes Disponíveis
+```bash
+uv run isaaclab list_envs | grep RLNav
+```
+Identificador da tarefa: `RLNav-Husky-v0`.
+
+### 2. Treinamento da Política (PPO em GPU)
+Execução em modo headless com múltiplos ambientes paralelos:
+```bash
+uv run isaaclab train --task RLNav-Husky-v0 --num_envs 128 --headless
+```
+Modelos e logs são salvos em `logs/rsl_rl/husky_nav/`.
+
+### 3. Visualização da Política Treinada (Interface Gráfica Kit)
+Execução com interface gráfica:
+```bash
+uv run isaaclab play --task RLNav-Husky-v0 --num_envs 2 --experiment_name husky_nav --viz kit
+```
+
+### 4. Execução com Integração ROS 2 e RViz
+O projeto possui uma ponte de comunicação com o ROS 2 Humble através de um relay de baixa latência:
+
+**Terminal 1 (Simulação com Kit GUI e Publicação ROS 2):**
+```bash
+cd rl_nav
+uv run python scripts/tools/play_ros2.py --viz kit
+```
+
+**Terminal 2 (Visualização no RViz 2):**
+```bash
+source /opt/ros/humble/setup.bash
+cd rl_nav
+rviz2 -d scripts/tools/husky_view.rviz
+```
+
+Tópicos disponíveis:
+```bash
+ros2 topic echo /husky/cmd_vel   # Comandos de velocidade linear e angular
+ros2 topic echo /husky/odom      # Odometria da base do robô
+ros2 topic echo /husky/scan      # Varredura do sensor LiDAR 2D
+ros2 topic echo /husky/path      # Trajetória percorrida
+```
+
+### 5. Avaliação em Modo Headless
+Geração do gráfico de trajetória e varredura sem carregar interface gráfica:
+```bash
+uv run python scripts/tools/plot_trajectory.py --checkpoint latest
+```
+
+### 6. Monitoramento com TensorBoard
+```bash
+uv run tensorboard --logdir logs/rsl_rl/husky_nav
+```
+
+---
+
+## 5. Estrutura de Configuração do Ambiente
+
+| Componente | Arquivo | Responsabilidade |
+| :--- | :--- | :--- |
+| **Recompensas e Penalidades** | `rl_nav/src/rl_nav/tasks/nav/config/husky/env_cfg.py` (`RewardsCfg`) | Funções analíticas de progresso, alinhamento e segurança |
+| **Observações e LiDAR** | `rl_nav/src/rl_nav/tasks/nav/config/husky/env_cfg.py` (`ObservationsCfg`) | Poses relativas e feixes radiais de distância |
+| **Ações Cinemáticas** | `rl_nav/src/rl_nav/tasks/nav/config/husky/env_cfg.py` (`ActionsCfg`) | Mapeamento unicycle para as quatro rodas skid-steer |
+| **Parâmetros do Robô** | `rl_nav/src/rl_nav/tasks/nav/config/husky/husky_cfg.py` (`HUSKY_CFG`) | Relação de juntas, limites e arquivo USD |
+| **Hiperparâmetros do PPO** | `rl_nav/src/rl_nav/tasks/nav/config/husky/agents/rsl_rl_ppo_cfg.py` | Taxa de aprendizado, épocas e arquitetura neural |

@@ -1,0 +1,3 @@
+[submodule "ext/nav-suite"]
+	path = ext/nav-suite
+	url = https://github.com/leggedrobotics/nav-suite.git

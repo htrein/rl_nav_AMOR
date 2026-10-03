@@ -1,0 +1,47 @@
+# Ambientes virtuais e dependências locais
+.venv/
+*/.venv/
+__pycache__/
+*/__pycache__/
+*/**/__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+*/.egg-info/
+build/
+dist/
+
+# Testes e linters
+.pytest_cache/
+.ruff_cache/
+*.swp
+*.swo
+*~
+
+# Checkpoints, pesos treinados e gravações (grandes demais para git)
+logs/
+*/logs/
+*.pt
+*.pth
+*.onnx
+*.tfevents*
+*.mp4
+*.gif
+!docs/media/*.gif
+outputs/
+*/outputs/
+videos/
+*/videos/
+wandb/
+*/wandb/
+
+# Configurações de IDE
+.vscode/settings.json
+.vscode/launch.json
+.idea/
+pyrightconfig.json
+imgui.ini
+*/imgui.ini
+
+# Caches de runtime do Omniverse
+.cache/
