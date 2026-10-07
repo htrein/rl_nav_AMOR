@@ -23,6 +23,7 @@ from isaaclab.assets import Articulation, RigidObject
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
+    from isaaclab.sensors import RayCaster
 from isaaclab.managers import SceneEntityCfg
 
 
@@ -38,7 +39,8 @@ def progress_toward_target(
     dist = torch.norm(pos_diff_w, dim=-1, keepdim=True) + 1e-6
     unit_to_target = pos_diff_w / dist
     lin_vel_w = robot.data.root_lin_vel_w.torch[:, :2]
-    return torch.sum(lin_vel_w * unit_to_target, dim=-1)
+    res = torch.sum(lin_vel_w * unit_to_target, dim=-1)
+    return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def target_distance_exp(
@@ -51,12 +53,13 @@ def target_distance_exp(
     robot: Articulation = env.scene[robot_cfg.name]
     target: RigidObject = env.scene[target_cfg.name]
     dist = torch.norm(target.data.root_pos_w.torch[:, :2] - robot.data.root_pos_w.torch[:, :2], dim=-1)
-    return torch.exp(-dist / std)
+    res = torch.exp(-dist / std)
+    return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def target_reached_bonus(
     env: ManagerBasedRLEnv,
-    threshold: float = 0.25,
+    threshold: float = 0.35,
     bonus: float = 20.0,
     robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
     target_cfg: SceneEntityCfg = SceneEntityCfg("target"),
@@ -65,7 +68,8 @@ def target_reached_bonus(
     robot: Articulation = env.scene[robot_cfg.name]
     target: RigidObject = env.scene[target_cfg.name]
     dist = torch.norm(target.data.root_pos_w.torch[:, :2] - robot.data.root_pos_w.torch[:, :2], dim=-1)
-    return torch.where(dist < threshold, bonus, 0.0)
+    res = torch.where(dist < threshold, bonus, 0.0)
+    return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def heading_alignment_penalty(
@@ -79,16 +83,25 @@ def heading_alignment_penalty(
     pos_diff_w = target.data.root_pos_w.torch[:, :3] - robot.data.root_pos_w.torch[:, :3]
     pos_diff_b = math_utils.quat_apply_inverse(robot.data.root_quat_w.torch, pos_diff_w)
     heading_angle = torch.atan2(pos_diff_b[:, 1], pos_diff_b[:, 0])
-    return 1.0 - torch.cos(heading_angle)
+    res = 1.0 - torch.cos(heading_angle)
+    return torch.nan_to_num(res, nan=1.0, posinf=1.0, neginf=0.0)
 
 
 def forward_velocity_reward(
     env: ManagerBasedRLEnv,
     robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    target_cfg: SceneEntityCfg = SceneEntityCfg("target"),
 ) -> torch.Tensor:
-    """Incentivo direto para andar para a frente no referencial do robô."""
+    """Incentiva velocidade linear quando a dianteira estiver apontada para a meta: v_x * clamp(cos(theta), min=0)."""
     robot: Articulation = env.scene[robot_cfg.name]
-    return torch.clamp(robot.data.root_lin_vel_b.torch[:, 0], min=0.0)
+    target: RigidObject = env.scene[target_cfg.name]
+    pos_diff_w = target.data.root_pos_w.torch[:, :3] - robot.data.root_pos_w.torch[:, :3]
+    pos_diff_b = math_utils.quat_apply_inverse(robot.data.root_quat_w.torch, pos_diff_w)
+    heading_angle = torch.atan2(pos_diff_b[:, 1], pos_diff_b[:, 0])
+    alignment = torch.clamp(torch.cos(heading_angle), min=0.0)
+    lin_vel_x = torch.clamp(robot.data.root_lin_vel_b.torch[:, 0], min=0.0)
+    res = lin_vel_x * alignment
+    return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def angular_velocity_penalty(
@@ -98,12 +111,13 @@ def angular_velocity_penalty(
     """Penaliza giros excessivos no próprio eixo."""
     robot: Articulation = env.scene[robot_cfg.name]
     ang_vel_z = robot.data.root_ang_vel_b.torch[:, 2]
-    return torch.square(ang_vel_z)
+    res = torch.square(ang_vel_z)
+    return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
 
 
 def obstacle_safety_penalty(
     env: ManagerBasedRLEnv,
-    safety_margin: float = 0.35,
+    safety_margin: float = 0.80,
     sensor_cfg: SceneEntityCfg = SceneEntityCfg("lidar"),
 ) -> torch.Tensor:
     """Penalidade proporcional à aproximação perigosa de obstáculos detectados pelo LiDAR."""
@@ -113,4 +127,32 @@ def obstacle_safety_penalty(
     dist = torch.nan_to_num(dist, nan=sensor.cfg.max_distance, posinf=sensor.cfg.max_distance)
     min_dist, _ = torch.min(dist, dim=-1)
     penetration = torch.clamp(safety_margin - min_dist, min=0.0)
-    return torch.square(penetration / safety_margin)
+    res = torch.square(penetration / safety_margin)
+    return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
+
+
+def speed_near_obstacle_penalty(
+    env: ManagerBasedRLEnv,
+    safety_margin: float = 1.0,
+    sensor_cfg: SceneEntityCfg = SceneEntityCfg("lidar"),
+    robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Penalidade pela velocidade linear frontal ao transitar proximo a obstaculos (DWA / ISO 3691-4).
+
+    Modula a penalidade proporcionalmente a velocidade frontal positiva do robo e a
+    proximidade de qualquer obstaculo dentro da margem de desaceleracao.
+    """
+    sensor: RayCaster = env.scene.sensors[sensor_cfg.name]
+    robot: Articulation = env.scene[robot_cfg.name]
+
+    diff = sensor.data.ray_hits_w.torch - sensor.data.pos_w.torch.unsqueeze(1)
+    dist = torch.norm(diff, dim=-1)
+    dist = torch.nan_to_num(dist, nan=sensor.cfg.max_distance, posinf=sensor.cfg.max_distance)
+    min_dist, _ = torch.min(dist, dim=-1)
+
+    proximity = torch.clamp(1.0 - min_dist / safety_margin, min=0.0, max=1.0)
+    lin_vel_x = torch.clamp(robot.data.root_lin_vel_b.torch[:, 0], min=0.0)
+
+    res = lin_vel_x * proximity
+    return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
+
