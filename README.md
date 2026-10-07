@@ -89,17 +89,27 @@ cd rl_nav
 ```bash
 uv run isaaclab list_envs | grep RLNav
 ```
-Identificador da tarefa: `RLNav-Husky-v0`.
+Tarefas disponíveis:
+* `RLNav-Husky-v0`: Navegação mono-objetivo com PPO convencional.
+* `RLNav-Husky-MOPPO-v0`: Navegação multiobjetivo com MOPPO condicionada ao vetor de preferências $\mathbf{w} \in \Delta^3$.
 
-### 2. Treinamento da Política (PPO em GPU)
-Execução em modo headless com múltiplos ambientes paralelos:
+### 2. Treinamento da Política Multiobjetivo (MOPPO / AMOR-Nav)
+Treinamento nativo com o solucionador MOPPO integrado ao `rsl_rl`:
 ```bash
-uv run isaaclab train --task RLNav-Husky-v0 --num_envs 128 --headless
+uv run isaaclab train --task RLNav-Husky-MOPPO-v0 --num_envs 128
 ```
-Modelos e logs são salvos em `logs/rsl_rl/husky_nav/`.
+Modelos e logs são salvos em `logs/rsl_rl/husky_nav_moppo/`.
 
-### 3. Visualização da Política Treinada (Interface Gráfica Kit)
-Execução com interface gráfica:
+### 3. Visualização da Política Treinada (Interface Kit)
+```bash
+uv run isaaclab play --task RLNav-Husky-MOPPO-v0 --num_envs 2 --viz kit
+```
+
+### 4. Treinamento Convencional (PPO Mono-objetivo)
+```bash
+uv run isaaclab train --task RLNav-Husky-v0 --num_envs 128
+```
+Visualização Kit:
 ```bash
 uv run isaaclab play --task RLNav-Husky-v0 --num_envs 2 --experiment_name husky_nav --viz kit
 ```

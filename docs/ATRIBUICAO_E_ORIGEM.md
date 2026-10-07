@@ -15,7 +15,8 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
 | **Modelo Cinemático Skid-Steer** | **Desenvolvimento Próprio** | BSD-3-Clause | Módulo `DifferentialDriveVelocityAction` |
 | **Modelo 3D do Robô Husky A200** | **Clearpath Robotics Inc.** | BSD-3-Clause | Conversão de URDF para USD e ajustes no Isaac Lab |
 | **Módulos de Observação e Sensores** | **Desenvolvimento Próprio** | BSD-3-Clause | Transformações de quaternion e feixes de LiDAR 2D |
-| **Extensão Multiobjetivo (MOPPO)** | **Pesquisa Própria (AMOR-Nav)** | Em desenvolvimento | Expansão de MDP escalar para MOMDP com Pareto Critic |
+| **Algoritmo Multiobjetivo (MOPPO)** | **Disney Research (AMOR) / Yang et al.** | Literatura (SIGGRAPH 2025 / NeurIPS 2019) | Implementação em `rl_nav/src/rl_nav/algorithms/moppo/` |
+| **Amostragem no Simplex de Pareto** | **Alegre et al. (`morl-baselines`)** | Literatura (JAIR 2023) | Amostragem estocástica de Dirichlet $\mathbf{w} \sim \text{Dir}(\boldsymbol{\alpha})$ |
 
 ---
 
@@ -37,6 +38,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   2. `heading_alignment_penalty`: Penalidade de desalinhamento angular relativo ($1 - \cos\theta$).
   3. `angular_velocity_penalty`: Penalidade de velocidade angular no eixo de guinada ($\omega_z^2$).
   4. `obstacle_safety_penalty`: Função de penalidade por aproximação de obstáculos detectados via LiDAR.
+  5. `speed_near_obstacle_penalty`: Penalidade analítica de velocidade frontal excessiva em proximidade a obstáculos (baseada nos princípios de frenagem segura do *Dynamic Window Approach* - Fox et al., IEEE RA 1997, e diretrizes industriais ISO 3691-4).
 * **Implementação**: Código implementado em tensores PyTorch sob os gerentes do Isaac Lab (`RewardTermCfg`).
 
 ---
@@ -94,3 +96,54 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * `rl_nav/scripts/tools/husky_view.rviz`: Arquivo de configuração de visualização para o RViz 2.
 * **Origem**: Desenvolvimento Próprio.
 * **Descrição**: Arquitetura desacoplada via socket UDP local para interoperabilidade entre o runtime Python 3.12 (Isaac Lab) e os nós do ROS 2 Humble (Python 3.10), publicando tópicos de odometria, velocidade, laser scan, trajetória e transformações TF.
+
+---
+
+### I. Algoritmo Multiobjetivo MOPPO (Multi-Objective PPO)
+* **Arquivos**:
+  * Pacote do algoritmo: `rl_nav/src/rl_nav/algorithms/moppo/`
+    * `moppo.py`: Subclasse de `rsl_rl.algorithms.PPO` com cálculo de GAE vetorial e escalarização de vantagens de Pareto ($A^{\mathbf{w}} = \mathbf{w} \cdot \mathbf{A}$). Reutiliza o loop de otimização, normalizadores e clipping do PPO nativo.
+    * `rollout_storage.py`: Subclasse de `rsl_rl.storage.RolloutStorage` para tensores multiobjetivo em GPU.
+  * Extensão do MDP e Configurações:
+    * `rl_nav/src/rl_nav/tasks/nav/mdp/events.py` (`sample_preference_vector`).
+    * `rl_nav/src/rl_nav/tasks/nav/mdp/observations.py` (`preference_vector`).
+    * `rl_nav/src/rl_nav/tasks/nav/config/husky/agents/moppo_cfg.py` (`HuskyMOPPORunnerCfg`).
+    * `rl_nav/src/rl_nav/tasks/nav/config/husky/env_cfg.py` (`HuskyNavMOPPOEnvCfg`).
+  * Execução:
+    * Integração nativa com a CLI oficial do Isaac Lab (`isaaclab train --task RLNav-Husky-MOPPO-v0`).
+* **Fundamentação Teórica e Literatura Científica**:
+  1. **Disney Research / SIGGRAPH 2025**:
+     * Referência: Alegre, L. N., et al., "AMOR: Adapting Multi-Objective Reinforcement Learning for Character Animation and Locomotion", *ACM Transactions on Graphics (TOG)*, Proceedings of ACM SIGGRAPH 2025.
+     * Equações e Formulação: Seção 4 ("Algorithmic Extensions - MOPPO"), Equações (4) e (5):
+       * Política condicionada à preferência: $\pi(a_t \mid s_t, \mathbf{w})$.
+       * Crítico vetorial multi-cabeça: $\mathbf{V}^\pi(s, \mathbf{w}) = \mathbb{E}_\pi \left[ \sum_{t \ge 0} \gamma^t \mathbf{r}_t \right] \in \mathbb{R}^K$.
+       * Vantagem Generalizada (GAE) vetorial calculada por objetivo $k$:
+         $$\delta_t^{(k)} = r_t^{(k)} + \gamma V_k(s_{t+1}, \mathbf{w}) (1 - d_t) - V_k(s_t, \mathbf{w})$$
+         $$A_t^{(k)} = \sum_{l=0}^\infty (\gamma \lambda)^l \delta_{t+l}^{(k)}$$
+       * Escalarização de vantagens no espaço tangente de Pareto:
+         $$A_t^{\mathbf{w}} = \mathbf{w}^T \mathbf{A}_t = \sum_{k=1}^K w_k A_t^{(k)}$$
+       * Amostragem de preferências no simplex $\Delta^{K-1}$: $\mathbf{w} \sim \text{Dirichlet}(\boldsymbol{\alpha})$ com $\boldsymbol{\alpha} = [1, 1, 1]$ para garantia de cobertura uniforme da fronteira.
+  2. **Convergência de Crítico Vetorial Contínuo (NeurIPS 2019)**:
+     * Referência: Yang, R., Sun, X., & Narasimhan, K., "A Generalized Algorithm for Multi-Objective Reinforcement Learning and Policy Adaptation", *Advances in Neural Information Processing Systems (NeurIPS 2019)*, Vol. 32.
+     * Teorema: Regressão simultânea do erro quadrático médio multiobjetivo $\mathcal{L}_{\text{critic}} = \frac{1}{K} \sum_{k=1}^K (V_k(s, \mathbf{w}) - R_k)^2$ converge para a superfície de valor ótima sobre a variedade contínua de preferências $\mathbf{w}$.
+  3. **Benchmark e Protocolo MORL (JAIR 2023)**:
+     * Referência: Alegre, L. N., Felten, F., Bazzan, A. L., & Silva, F. L., "MORL-Baselines: Procedural Multi-Objective Reinforcement Learning Baselines", *Journal of Artificial Intelligence Research (JAIR)*, 2023.
+     * Diretriz: Padronização de buffers de transições multiobjetivo e registro separado de retornos episódicos por objetivo.
+* **Decomposição Canônica dos $K=3$ Objetivos no AMOR-Nav**:
+  * **Objetivo 1 ($R_{\text{progress}}$ — Progresso e Navegação)**:
+    Soma ponderada dos termos `progress_toward_target`, `forward_velocity_reward`, `target_reached_bonus` e `is_alive`.
+  * **Objetivo 2 ($R_{\text{safety}}$ — Segurança e Alinhamento)**:
+    Soma ponderada dos termos `obstacle_safety_penalty`, `speed_near_obstacle_penalty` (DWA / ISO 3691-4), `collision_penalty`, `heading_alignment_penalty` e `angular_velocity_penalty`.
+  * **Objetivo 3 ($R_{\text{smooth}}$ — Suavidade de Controle)**:
+    Termo de penalidade por variação de ação `action_rate_l2` ($\|\mathbf{a}_t - \mathbf{a}_{t-1}\|^2$).
+
+---
+
+### J. Cenário de Navegação Realista: Corredor Confinado com Gargalo e Praça Aberta
+* **Arquivos**:
+  * `rl_nav/src/rl_nav/tasks/nav/config/husky/env_cfg.py` (`NavSceneCfg`, `EventCfg`, `HuskyNavEnvCfg`).
+* **Origem**: Desenvolvimento Próprio, com embasamento nas normas de segurança para AGVs (ISO 3691-4:2023) e benchmarks de navegação em robótica móvel (Arena-Bench / DWA Fox et al., 1997).
+* **Descrição**:
+  * Ambiente composto por corredor delimitado por paredes físicas colidíveis de $2.6\text{ m}$ de largura livre e área aberta adjacente para dispersão.
+  * 4 obstáculos cilíndricos com propriedades cinemáticas USD, randomizados proceduralmente em cada reinicialização (`reset_obstacle_1` a `reset_obstacle_4`), formando um gargalo duplo no meio do corredor e dispersão na saída.
+  * O cenário foi concebido especificamente para prover a diversidade contextual necessária ao treinamento da Política de Alto Nível (HLP) hierárquica, que alternará dinamicamente as preferências de Pareto $w_t \in \Delta^2$ entre regimes de alta cautela e regimes de alta velocidade.
