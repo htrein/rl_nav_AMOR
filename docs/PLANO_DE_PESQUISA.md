@@ -155,6 +155,31 @@ Métricas registradas:
 
 ---
 
-## 8. Conclusão
+## 8. Extensões Teóricas e Integrações Futuras: Fundamentação em GPI e Incerteza (Alegre et al., JAAMAS 2026)
+
+Com base nos avanços analíticos recentes consolidados por Alegre et al. (*Generalized policy improvement for efficient and robust multi-objective reinforcement learning*, Autonomous Agents and Multi-Agent Systems, 2026), quatro frentes de integração direta fortalecem a fundamentação do projeto AMOR-Nav:
+
+### 8.1 Amostragem Estruturada de Preferências via Corner Weights (GPI-LS)
+Atualmente, o treinamento no Isaac Lab sorteia vetores de preferência via amostragem estocástica uniforme no simplex ($\mathbf{w} \sim \text{Dir}(\boldsymbol{\alpha})$). Como demonstrado formalmente por Alegre et al. (2026), a amostragem uniforme apresenta alta variância e despende passos de simulação em preferências onde a política já é quase-ótima. A integração do esquema **GPI Linear Support (GPI-LS)** permite identificar iterativamente os *corner weights* ($\mathcal{W}_{\text{corner}}$) do politopo de Pareto onde a melhoria garantida via GPI é máxima:
+$$\mathbf{w}^* = \arg\max_{\mathbf{w} \in \mathcal{W}_{\text{corner}}} \left( v_{\mathbf{w}}^{\text{GPI}} - \max_{\pi \in \Pi} v_{\mathbf{w}}^\pi \right)$$
+Esse mecanismo prioriza o treinamento nos pontos da fronteira convexa (CCS) que minimizam a perda máxima de utilidade com garantias de convergência finita ($\epsilon$-CCS).
+
+### 8.2 Mitigação de Chattering via Incerteza Epistêmica (uGPI com LCB)
+A análise experimental das rosbags gravadas com o Husky identificou oscilações em degrau (*chattering*) em manobras de giro no próprio eixo, causadas pela superestimação pontual da função de valor sob leituras sensoriais com alta variância de contato mecânico. A formulação **uGPI (*Uncertainty-aware GPI*)** resolve essa patologia empregando um ensemble de estimadores de ação-valor com penalização por Limite Inferior de Confiança (*Lower Confidence Bound - LCB*):
+$$\pi^{\text{uGPI}}(s; \mathbf{w}) \in \arg\max_{a \in \mathcal{A}} \max_{\pi \in \Pi} \text{LCB}\left( \{\hat{q}_{i, \mathbf{w}}^\pi(s, a)\}_{i=1}^E \right)$$
+Calculado via distribuição t de Student com nível de confiança $1-\delta$:
+$$\text{LCB} = \text{mean} - \frac{t_{1-\delta, E-1}}{\sqrt{E}} \text{std}$$
+O Teorema 6 de Alegre et al. (2026) prova que o uGPI transforma os erros de aproximação em unilaterais, reduzindo a margem teórica de perda de utilidade de $\frac{2}{1-\gamma}\epsilon$ para $\frac{1}{1-\gamma}\epsilon(\delta)$ e prevenindo a seleção de ações extremas sob incerteza.
+
+### 8.3 Fundamentação Matemática da Política de Alto Nível (HLP)
+O Teorema 1 de Alegre et al. (2026) assegura que a máxima perda de utilidade em relação à política ótima sempre ocorre em um dos *corner weights* do conjunto convexo. Esse resultado fornece uma justificativa matemática rigorosa para a HLP: o espaço de decisão do classificador semântico não precisa varrer infinitos pontos de $\Delta^3$, podendo concentrar sua atenção nos vértices de transição da frente de Pareto (ex: regimes de velocidade máxima, margem de segurança e suavidade).
+
+### 8.4 Benchmarking com MOTD3 Contínuo Off-Policy
+Para validação comparativa rigorosa da arquitetura MOPPO (que opera *On-Policy* vetorizado em GPU), o algoritmo **MOTD3** (*Multi-Objective Twin Delayed DDPG*, detalhado no Apêndice B.4 de Alegre et al., 2026 e disponível na biblioteca `morl-baselines`) servirá como baseline representativo do estado da arte de MORL *Off-Policy* contínuo.
+
+---
+
+## 9. Conclusão
 
 O projeto une a robustez física de contato do Husky A200 simulado no Isaac Lab à flexibilidade matemática do aprendizado por reforço multiobjetivo. A arquitetura proposta estabelece um fluxo contínuo onde uma única política de controle aprende o espectro completo de comportamentos do robô, enquanto uma camada semântica contextual decide dinamicamente o equilíbrio ideal entre rapidez, conforto mecânico e segurança.
+

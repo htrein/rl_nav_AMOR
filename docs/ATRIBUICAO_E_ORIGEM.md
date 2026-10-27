@@ -129,6 +129,9 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   3. **Benchmark e Protocolo MORL (JAIR 2023)**:
      * Referência: Alegre, L. N., Felten, F., Bazzan, A. L., & Silva, F. L., "MORL-Baselines: Procedural Multi-Objective Reinforcement Learning Baselines", *Journal of Artificial Intelligence Research (JAIR)*, 2023.
      * Diretriz: Padronização de buffers de transições multiobjetivo e registro separado de retornos episódicos por objetivo.
+  4. **Fundamentação em GPI, Incerteza Epistêmica e MOTD3 (JAAMAS 2026)**:
+     * Referência: Alegre, L. N., Bazzan, A. L. C., Roijers, D. M., Nowé, A., & Silva, B. C., "Generalized policy improvement for efficient and robust multi-objective reinforcement learning", *Autonomous Agents and Multi-Agent Systems*, 40(12), 2026. https://doi.org/10.1007/s10458-026-09736-w
+     * Fundamentação: Teoria de *corner weights* para priorização ativa de preferências de Pareto, formulação de uGPI via *Lower Confidence Bound* (LCB) para atenuação de oscilações por incerteza epistêmica e o algoritmo MOTD3 como baseline off-policy contínuo.
 * **Decomposição Canônica dos $K=3$ Objetivos no AMOR-Nav**:
   * **Objetivo 1 ($R_{\text{progress}}$ — Progresso e Navegação)**:
     Soma ponderada dos termos `progress_toward_target`, `forward_velocity_reward`, `target_reached_bonus` e `is_alive`.

@@ -179,6 +179,51 @@ O arquivo de configuração `scripts/tools/husky_view.rviz` fornece:
 * Vetor de odometria e histórico de trajetória (`Path`).
 * Árvore de transformações TF (`odom` $\rightarrow$ `base_link`).
 
+### 8.1 Posicionamento da Política na Stack de Navegação Real (ROS 2 / Nav2)
+
+A política treinada com o algoritmo MOPPO atua como um **Planejador Local / Controlador de Trajetória (*Local Planner / Path Follower*)**, ocupando o papel do nó `controller_server` na arquitetura padrão do ROS 2 Nav2:
+
+| Camada da Stack Robótica | Função no Robô Real | Abordagem Clássica (Nav2) | Política MOPPO (AMOR-Nav) |
+| :--- | :--- | :--- | :--- |
+| **1. Localização e Odometria** | Estima a pose $(x, y, \theta)$ do robô via fusão sensorial | AMCL, Cartographer, EKF (`robot_localization`) | **Mantida intacta** (a política depende da pose para calcular a distância e orientação relativa à meta) |
+| **2. Planejamento Global** | Traça o caminho contínuo (macro-rota) através de salas e corredores | NavFn ($A^*$), Smac Planner, Dijkstra | **Mantido intacto** (essencial para evitar mínimos locais e armadilhas em labirintos distantes) |
+| **3. Representação Local** | Transforma feixes sensoriais em grade de custos discretizada | *Local Costmap* (inflação de obstáculos 2D) | **Substitui Parcialmente** (a rede consome tensores diretos de LiDAR 360° em tempo real) |
+| **4. Planejamento Local / Controle** | Recebe sub-metas locais, lê sensores e emite comandos de velocidade ($25\text{ Hz}$) | **DWB (Dynamic Window Approach), TEB Local Planner, MPPI** | **SUBSTITUI TOTALMENTE** |
+| **5. Atuadores e Hardware** | Converte `cmd_vel` em correntes de tração nas 4 rodas | Driver Clearpath Husky (micro-ROS / CAN bus) | **Mantido intacto** |
+
+#### Fluxo de Integração com o Nav2
+
+```
+[ Sensor LiDAR + Odometria de Rodas ]
+                 │
+                 ▼
+      [ Localização (SLAM/AMCL) ]
+                 │
+                 ▼
+      [ Planejador Global (A*) ]  ──► Gera rota macro no mapa
+                 │
+                 ▼ Sub-metas locais a cada 2~3 metros (`target_rel`)
+┌────────────────────────────────────────────────────────────────────────┐
+│                   CONTROLADOR LOCAL MOPPO (AMOR-Nav)                   │
+│  (Substitui nós DWB / TEB / MPPI do Nav2)                             │
+│                                                                        │
+│  Entradas:                                                             │
+│   • Sub-meta local relativa (`target_rel`, `target_dist_head`)         │
+│   • Varredura LiDAR 2D direta                                          │
+│   • Vetor de preferência de Pareto w = [w_vel, w_seg, w_suav]          │
+│                                                                        │
+│  Saída em tempo real (25 Hz):                                          │
+│   • /husky/cmd_vel (velocidade linear e angular)                       │
+└────────────────────────────────────────────────────────────────────────┘
+                 │
+                 ▼
+      [ Motores do Husky A200 ]
+```
+
+#### Vantagem Competitiva sobre os Controladores Clássicos (DWB/TEB)
+* **Parâmetros Estáticos vs. Modulação Dinâmica:** Controladores convencionais (DWB/TEB) dependem de dezenas de parâmetros estáticos em arquivos `.yaml` (`max_vel_x`, `inflation_radius`, `path_distance_bias`). Alterar o perfil do robô de veloz para conservador exige parar a missão e recarregar nós.
+* **Comutação Online via Tópico:** Na formulação MOPPO, o operador ou um módulo de inteligência de missão pode alterar instantaneamente o comportamento do robô publicando um novo vetor no tópico `/husky/preference` ($w \in \Delta^3$) sem interromper a navegação contínua.
+
 ---
 
 ## 9. Resolução de Problemas (Troubleshooting)

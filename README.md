@@ -28,6 +28,9 @@ O projeto integra:
 3. **RSL-RL (ETH Zurich)**: Biblioteca para treinamento on-policy com PPO.
 4. **Clearpath Husky A200**: Plataforma móvel terrestre skid-steer com quatro rodas tracionadas.
 
+### Papel na Stack Robótica Real (ROS 2 / Nav2)
+A política neural MOPPO substitui o **Controlador de Trajetória / Planejador Local (*Local Planner*)** (equivalente ao `controller_server` no ROS 2 Nav2, substituindo nós como DWB, TEB ou MPPI). Ela recebe waypoints locais do planejador global ($A^*$), processa o sensor LiDAR diretamente e emite comandos de velocidade contínuos a $25\text{ Hz}$, modulando agressividade, segurança ou conforto mecânico dinamicamente via o vetor de Pareto $\mathbf{w} \in \Delta^3$. Para a análise completa de arquitetura, consulte o [Tutorial Técnico](docs/TUTORIAL_ISAACLAB.md#81-posicionamento-da-política-na-stack-de-navegação-real-ros-2--nav2).
+
 ---
 
 ## 2. Estrutura do Repositório

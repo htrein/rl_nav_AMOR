@@ -20,7 +20,7 @@ for p in ["/opt/ros/humble/local/lib/python3.10/dist-packages", "/opt/ros/humble
         sys.path.append(p)
 
 import rclpy
-from geometry_msgs.msg import TransformStamped, Twist, Point
+from geometry_msgs.msg import TransformStamped, Twist, Point, Vector3
 from nav_msgs.msg import Odometry, Path
 from geometry_msgs.msg import PoseStamped
 from rosgraph_msgs.msg import Clock
@@ -39,10 +39,12 @@ def main():
     pub_scan = node.create_publisher(LaserScan, "/husky/scan", 10)
     pub_path = node.create_publisher(Path, "/husky/path", 10)
     pub_marker = node.create_publisher(Marker, "/husky/marker", 10)
+    pub_preference = node.create_publisher(Vector3, "/husky/preference", 10)
     tf_broadcaster = tf2_ros.TransformBroadcaster(node)
 
     path_msg = Path()
     path_msg.header.frame_id = "odom"
+    last_path_time = -1.0
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("127.0.0.1", 9876))
@@ -98,6 +100,14 @@ def main():
                 twist.angular.z = float(w)
                 pub_cmd_vel.publish(twist)
 
+            if "preference" in msg_dict:
+                pw = msg_dict["preference"]
+                pref_msg = Vector3()
+                pref_msg.x = float(pw[0])
+                pref_msg.y = float(pw[1])
+                pref_msg.z = float(pw[2])
+                pub_preference.publish(pref_msg)
+
             # 3. Odometry & TF
             if "odom" in msg_dict:
                 odom_info = msg_dict["odom"]
@@ -139,16 +149,22 @@ def main():
                 t.transform.rotation.z = float(quat[3])
                 tf_broadcaster.sendTransform(t)
 
-                # Trajetória / Path
-                pose_stamped = PoseStamped()
-                pose_stamped.header.stamp = stamp
-                pose_stamped.header.frame_id = "odom"
-                pose_stamped.pose = odom.pose.pose
-                path_msg.header.stamp = stamp
-                path_msg.poses.append(pose_stamped)
-                if len(path_msg.poses) > 500:
-                    path_msg.poses.pop(0)
-                pub_path.publish(path_msg)
+                # Trajetória / Path (amostrada a 2 Hz para evitar inchar o arquivo rosbag)
+                if sim_time < last_path_time:
+                    path_msg.poses.clear()
+                    last_path_time = -1.0
+
+                if (sim_time - last_path_time) >= 0.5:
+                    last_path_time = sim_time
+                    pose_stamped = PoseStamped()
+                    pose_stamped.header.stamp = stamp
+                    pose_stamped.header.frame_id = "odom"
+                    pose_stamped.pose = odom.pose.pose
+                    path_msg.header.stamp = stamp
+                    path_msg.poses.append(pose_stamped)
+                    if len(path_msg.poses) > 500:
+                        path_msg.poses.pop(0)
+                    pub_path.publish(path_msg)
 
                 # Marcador Visual 3D do Robô Husky no RViz (Chassi com indicador de frente)
                 marker = Marker()
