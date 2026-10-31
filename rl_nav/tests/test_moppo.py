@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import tempfile
 import os
+from types import SimpleNamespace
+
+import pytest
 import torch
 from tensordict import TensorDict
 
@@ -80,6 +83,7 @@ def test_moppo_storage_and_vector_gae():
     # Verifica shapes dos tensores multiobjetivo
     assert storage.returns.shape == (num_steps, num_envs, num_objectives)
     assert storage.advantages.shape == (num_steps, num_envs, 1)
+    assert alg.actor.distribution.std_range == [0.05, 0.85]
 
     # Executa otimizacao via parent PPO.update()
     loss_dict = alg.update()
@@ -220,5 +224,170 @@ def test_speed_near_obstacle_penalty():
     assert torch.isclose(penalty[1], torch.tensor(0.0))
     assert torch.isclose(penalty[2], torch.tensor(0.0))
     assert not torch.isnan(penalty).any()
+
+
+class _TorchField:
+    def __init__(self, value):
+        self.torch = value
+
+
+class _SensorData:
+    def __init__(self, hits, pos):
+        self.ray_hits_w = _TorchField(hits)
+        self.pos_w = _TorchField(pos)
+
+
+class _Sensor:
+    def __init__(self, hits, pos, max_distance=4.0):
+        self.data = _SensorData(hits, pos)
+        self.cfg = SimpleNamespace(max_distance=max_distance)
+
+
+class _RobotData:
+    def __init__(self, pos, quat, lin_vel_b=None, ang_vel_b=None):
+        self.root_pos_w = _TorchField(pos)
+        self.root_quat_w = _TorchField(quat)
+        if lin_vel_b is not None:
+            self.root_lin_vel_b = _TorchField(lin_vel_b)
+        if ang_vel_b is not None:
+            self.root_ang_vel_b = _TorchField(ang_vel_b)
+
+
+class _Robot:
+    def __init__(self, pos, quat, lin_vel_b=None, ang_vel_b=None):
+        self.data = _RobotData(pos, quat, lin_vel_b, ang_vel_b)
+
+
+class _Scene:
+    def __init__(self, robot, sensor=None):
+        self.sensors = {"lidar": sensor} if sensor is not None else {}
+        self._robot = robot
+
+    def __getitem__(self, key):
+        return self._robot
+
+
+class _ActionTerm:
+    def __init__(self, linear_vel, angular_vel):
+        self.processed_actions = torch.stack([linear_vel, angular_vel], dim=-1)
+
+
+class _ActionManager:
+    def __init__(self, term):
+        self._term = term
+
+    def get_term(self, name):
+        return self._term
+
+
+def _safety_env(hits, robot_pos, linear_vel, angular_vel):
+    sensor = _Sensor(hits, torch.zeros(1, 3))
+    robot = _Robot(robot_pos, torch.tensor([[1.0, 0.0, 0.0, 0.0]]), torch.zeros(1, 3), torch.zeros(1, 3))
+    env = SimpleNamespace(scene=_Scene(robot, sensor), num_envs=1, device="cpu")
+    env.action_manager = _ActionManager(_ActionTerm(linear_vel, angular_vel))
+    return env
+
+
+def test_projected_footprint_clearance_decreases_when_approaching_wall():
+    from rl_nav.tasks.nav.mdp.clearance import compute_projected_footprint_clearance
+
+    hits = torch.tensor([[[1.0, 0.0, 0.0]]])
+    sensor = _Sensor(hits, torch.zeros(1, 3))
+    robot = _Robot(torch.tensor([[0.0, 0.0, 0.08]]), torch.tensor([[1.0, 0.0, 0.0, 0.0]]))
+
+    clearance = compute_projected_footprint_clearance(
+        sensor, robot, torch.tensor([1.0]), torch.tensor([0.0]), horizon_s=1.0, num_samples=5
+    )
+
+    assert clearance.shape == (1, 6)
+    assert torch.all(clearance[0, 1:] <= clearance[0, :-1])
+    assert clearance[0, -1] < 0.0
+
+
+def test_action_conditioned_safety_penalty_zero_when_stopped():
+    from rl_nav.tasks.nav.mdp.rewards import action_conditioned_safety_penalty
+
+    env = _safety_env(
+        torch.tensor([[[1.0, 0.0, 0.0]]]),
+        torch.tensor([[0.0, 0.0, 0.08]]),
+        torch.tensor([0.0]),
+        torch.tensor([0.0]),
+    )
+    assert torch.isclose(action_conditioned_safety_penalty(env), torch.tensor(0.0))
+
+
+def test_action_conditioned_safety_penalty_zero_when_parallel_to_wall():
+    from rl_nav.tasks.nav.mdp.rewards import action_conditioned_safety_penalty
+
+    env = _safety_env(
+        torch.tensor([[[0.0, 0.3, 0.0]]]),
+        torch.tensor([[0.0, 0.0, 0.08]]),
+        torch.tensor([1.0]),
+        torch.tensor([0.0]),
+    )
+    assert torch.isclose(action_conditioned_safety_penalty(env), torch.tensor(0.0))
+
+
+def test_action_conditioned_safety_penalty_positive_when_approaching_wall():
+    from rl_nav.tasks.nav.mdp.rewards import action_conditioned_safety_penalty
+
+    env = _safety_env(
+        torch.tensor([[[1.0, 0.0, 0.0]]]),
+        torch.tensor([[0.0, 0.0, 0.08]]),
+        torch.tensor([1.0]),
+        torch.tensor([0.0]),
+    )
+    assert action_conditioned_safety_penalty(env).item() > 0.0
+
+
+def test_action_conditioned_safety_penalty_positive_when_rotating_into_obstacle():
+    from rl_nav.tasks.nav.mdp.rewards import action_conditioned_safety_penalty
+
+    env = _safety_env(
+        torch.tensor([[[0.0, 0.3, 0.0]]]),
+        torch.tensor([[0.0, 0.0, 0.08]]),
+        torch.tensor([0.0]),
+        torch.tensor([1.0]),
+    )
+    assert action_conditioned_safety_penalty(env).item() > 0.0
+
+
+def test_barn_navigation_metric_bonus_matches_scalar_formula():
+    from rl_nav.tasks.nav.barn_loader import load_barn_dataset_tensors
+    from rl_nav.tasks.nav.mdp.rewards import barn_navigation_metric_bonus
+
+    dataset = load_barn_dataset_tensors(device="cpu")
+    optimal_time = float(dataset.optimal_path_lengths[0].item()) / 2.0
+    env = SimpleNamespace(num_envs=2, device="cpu", barn_world_ids=torch.tensor([0, 0]))
+
+    reward = barn_navigation_metric_bonus(
+        env,
+        success=torch.tensor([True, False]),
+        actual_time_s=torch.tensor([2.0 * optimal_time, 10.0]),
+    )
+
+    assert torch.isclose(reward[0], torch.tensor(0.5))
+    assert reward[1].item() == 0.0
+
+
+def test_reference_path_potential_shaping_rewards_progress():
+    from rl_nav.tasks.nav.mdp.rewards import reference_path_potential_shaping
+
+    robot = _Robot(torch.tensor([[0.0, -3.5, 0.08]]), torch.tensor([[1.0, 0.0, 0.0, 0.0]]))
+    env = SimpleNamespace(
+        num_envs=1,
+        device="cpu",
+        step_dt=0.04,
+        barn_world_ids=torch.tensor([0]),
+        scene=_Scene(robot),
+    )
+    env.scene.env_origins = torch.zeros(1, 3)
+
+    first = reference_path_potential_shaping(env)
+    assert torch.isclose(first, torch.tensor(0.0))
+
+    robot.data.root_pos_w.torch = torch.tensor([[0.0, -2.0, 0.08]])
+    second = reference_path_potential_shaping(env)
+    assert second.item() > 0.0
 
 
