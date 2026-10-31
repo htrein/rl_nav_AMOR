@@ -93,8 +93,12 @@ cd rl_nav
 uv run isaaclab list_envs | grep RLNav
 ```
 Tarefas disponíveis:
-* `RLNav-Husky-v0`: Navegação mono-objetivo com PPO convencional.
-* `RLNav-Husky-MOPPO-v0`: Navegação multiobjetivo com MOPPO condicionada ao vetor de preferências $\mathbf{w} \in \Delta^3$.
+* `RLNav-Husky-v0`: Navegação mono-objetivo com PPO convencional (Clearpath Husky A200).
+* `RLNav-Husky-MOPPO-v0`: Navegação multiobjetivo com MOPPO condicionada ao vetor de preferências $\mathbf{w} \in \Delta^3$ (Husky A200).
+* `RLNav-Jackal-v0`: Navegação mono-objetivo com PPO convencional (Clearpath Jackal).
+* `RLNav-Jackal-MOPPO-v0`: Navegação multiobjetivo com MOPPO (Clearpath Jackal).
+* `RLNav-Jackal-BARN-v0`: Navegação mono-objetivo com PPO nos 300 mundos procedurais do benchmark BARN (Clearpath Jackal, escala $1.0\times$).
+* `RLNav-Jackal-BARN-MOPPO-v0`: Navegação multiobjetivo com MOPPO nos 300 mundos procedurais do benchmark BARN (Clearpath Jackal, escala $1.0\times$).
 
 ### 2. Treinamento da Política Multiobjetivo (MOPPO / AMOR-Nav)
 Treinamento nativo com o solucionador MOPPO integrado ao `rsl_rl`:
@@ -150,6 +154,16 @@ uv run python scripts/tools/plot_trajectory.py --checkpoint latest
 ### 6. Monitoramento com TensorBoard
 ```bash
 uv run tensorboard --logdir logs/rsl_rl/husky_nav
+```
+
+### 7. Treinamento e Avaliação no Benchmark BARN (300 Mundos em GPU)
+Treinamento multiobjetivo MOPPO amostrando os 300 mundos do BARN:
+```bash
+uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128
+```
+Avaliação paralelizada em lote nos 300 mundos com cálculo da métrica oficial $S_{\text{BARN}}$ (exporta `barn_trials.csv` e `barn_summary.json`):
+```bash
+uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-MOPPO-v0 --checkpoint latest --num_envs 30
 ```
 
 ---

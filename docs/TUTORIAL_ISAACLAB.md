@@ -151,10 +151,86 @@ uv run isaaclab train --task RLNav-Husky-MOPPO-v0 --num_envs 128
 uv run isaaclab play --task RLNav-Husky-MOPPO-v0 --num_envs 2 --viz kit
 ```
 
-### Monitoramento de Métricas no TensorBoard
+### Monitoramento de Métricas em Tempo Real
+
+Durante o treinamento, os eventos de métricas e perdas são exportados incrementalmente a cada iteração.
+
+#### 1. TensorBoard Local (Sem cadastro, visualização offline)
+Em um terminal separado:
 ```bash
-uv run tensorboard --logdir logs/rsl_rl/husky_nav_moppo
+cd ~/Desktop/rl/rl_nav
+uv run tensorboard --logdir logs/rsl_rl/jackal_barn_moppo --port 6006
 ```
+Abra no navegador em `http://localhost:6006`.
+
+**Métricas atualizadas a cada iteração**:
+* **Recompensas e Penalidades (BARN)**:
+  * `Episode_Reward/safety_penalty`: Penaliza apenas o aumento do risco da pegada retangular projetada sobre o arco $(v, \omega)$ comandado, comparado com a folga na pose atual (DWA, Fox et al. 1997; SDF 2D de Quilez). Não depende de `a_b`.
+  * `Episode_Reward/progress`: Avanço linear na direção do objetivo local do costmap/planejador (APPLR).
+  * `Episode_Reward/target_reached` e `Episode_Reward/collision_penalty`: Desfechos de tarefa e colisão compartilhados pelos três objetivos.
+  * `Episode_Reward/alive`: Desativado no BARN; sobrevivência passiva não é recompensada.
+  * `speed_near_obstacle_penalty`: Permanece apenas nos ambientes base Husky/Jackal, não no BARN.
+* **Terminações**:
+  * `Episode_Termination/collision`: Taxa de colisão episódica.
+  * `Episode_Termination/target_reached`: Taxa de chegada com sucesso ao alvo.
+  * `Episode_Termination/time_out`: Taxa de esgotamento do tempo limite (50 s).
+* **Convergência e Perdas**:
+  * `Loss/value`: Erro quadrático da função de valor (estabilizado pelo crítico assimétrico com o caminho $A^*$).
+  * `Loss/surrogate`: Perda do gradiente de política PPO/MOPPO.
+  * `Episode Length`: Número de passos médios por episódio.
+
+#### 2. Weights & Biases (WandB — Dashboard na Nuvem)
+Para registrar o experimento diretamente na nuvem e acompanhar gráficos remotamente pelo navegador:
+```bash
+uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128 --logger wandb
+```
+
+---
+
+### Benchmark BARN no Isaac Lab (300 Mundos em GPU — Clearpath Jackal)
+O benchmark **BARN (Benchmark for Autonomous Robot Navigation)** da UT Austin (Perille et al., IEEE SSRR 2020; Xiao et al., IEEE RA-L 2021) é instanciado proceduralmente em GPU a partir dos arquivos `grid_0..299.npy` e `path_0..299.npy` (armazenados em `rl_nav/assets/data/barn/BARN_dataset/`), sem necessidade do Gazebo:
+* **Fidelidade Geométrica (Escala $1.0\times$ Jackal)**: Cada célula ocupada corresponde a um cilindro de raio $R = 0.075\text{ m}$ espaçado em $0.15\text{ m}$ ($30 \times 30$ células $= 4.5\text{ m} \times 4.5\text{ m}$). Cilindros internos cercados pelas 8 células vizinhas são filtrados (`is_interior_surrounded`), resultando em um pool máximo de `MAX_BARN_CYLINDERS = 209` colisores cilíndricos estáticos por ambiente (`AssetBaseCfg`, sem adicionar graus de liberdade extras `nv` à matriz de massa do MuJoCo).
+* **Reset Vetorizado em GPU (`mdp.reset_barn_world`)**: Em cada fim de episódio, os cilindros ativos do mundo sorteado (ou fixado via `env.fixed_barn_world_ids`) têm suas transformações atualizadas em lote em `model.shape_transform` ($(x, y, z = 0.51\text{ m})$), enquanto os cilindros excedentes permanecem estacionados fora do alcance do LiDAR em $z = 5.0\text{ m}$.
+* **Divisão de Mundos (APPLR / Xu et al., ICRA 2021)**:
+  * Treino: 250 mundos (`0..249`).
+  * Teste: 50 mundos não vistos (`250..299`).
+* **Estimativa de Tempo de Treinamento**:
+  * Com `--num_envs 128`, cada iteração coleta $128 \times 64 = 8.192$ passos.
+  * Para $2.000$ iterações ($16{,}38$ milhões de passos), a execução completa em GPU leva aproximadamente **60 minutos** (throughput de $\sim 4.500$ passos/s).
+  * Os checkpoints são salvos a cada 100 iterações ($\sim 3$ minutos) em `logs/rsl_rl/jackal_barn_moppo/<timestamp>/model_<iter>.pt`.
+
+* **Comandos de Treino e Avaliação Oficial**:
+  ```bash
+  # Treino completo (128 ambientes, 2000 iteracoes)
+  uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128
+
+  # Treino rapido de validacao preliminar (ex: 500 iteracoes, ~15 min)
+  uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128 --max_iterations 500
+
+  # Avaliação oficial nos 50 mundos de teste (APPLR Split)
+  uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-MOPPO-v0 --checkpoint latest --split test
+
+  # Avaliação nos 250 mundos de treino
+  uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-MOPPO-v0 --checkpoint latest --split train
+  ```
+
+### Treinamento da Política de Alto Nível (HLP — AMOR + APPLR)
+A HLP congela os pesos da LLP multiobjetivo e aprende a selecionar dinamicamente as preferências de Pareto $w_t \in \Delta^2$ a cada macro-passo ($0.20\text{ s}$, $5\text{ Hz}$):
+```bash
+# Treino da HLP (64 ambientes, 300 iteracoes)
+uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 300
+
+# Monitoramento via TensorBoard
+uv run tensorboard --logdir logs/rsl_rl/jackal_barn_hlp --port 6007
+```
+
+**Recompensa da HLP**: a HLP não herda a soma densa de recompensas da LLP. O único termo do `RewardManager` é `reference_path_potential` (shaping por potencial na distância restante do caminho $A^*$, com $\gamma = 1.0$ no termo para telescopar entre micro-passos). Os desfechos terminais são aplicados diretamente no ambiente: métrica oficial $S_{\text{BARN}}$ no sucesso, $-1$ em colisão e $-1$ em timeout. O PPO da HLP usa $\gamma = 0.99$ por macro-passo.
+
+**Observação da LLP**: o checkpoint congelado espera 107 entradas, enquanto o grupo `policy` da HLP tem 108 (a ação da HLP é 3-D). `assemble_llp_observation` substitui o `last_action` de 3-D pela última ação de 2-D da LLP e descarta raios excedentes do fim do LiDAR quando necessário. A preferência entregue à LLP é o $w_t$ recém-processado pela HLP.
+
+**Desempenho da LLP**: o BARN usa $\gamma = 0.998$ a 25 Hz (horizonte efetivo de $\approx 20$ s) e segurança condicionada à ação. Para que essas correções afetem a HLP, a LLP precisa ser retreinada antes de congelar um novo checkpoint em `llp_checkpoint_path`.
+
+
 
 ---
 

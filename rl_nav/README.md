@@ -47,6 +47,25 @@ uv run isaaclab train --task RLNav-Husky-v0 --num_envs 128 --headless
 uv run isaaclab play --task RLNav-Husky-v0 --num_envs 2 --experiment_name husky_nav --viz kit
 ```
 
+### 4. Benchmark BARN com Clearpath Jackal (300 Mundos em GPU)
+```bash
+# Treinamento nos 250 mundos de treino (128 ambientes paralelos)
+uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128
+
+# Avaliação oficial nos 50 mundos de teste não vistos (APPLR Split)
+uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-MOPPO-v0 --checkpoint latest --split test
+```
+
+### 5. Monitoramento em Tempo Real
+```bash
+# TensorBoard local (http://localhost:6006)
+uv run tensorboard --logdir logs/rsl_rl/jackal_barn_moppo --port 6006
+
+# Ou via Weights & Biases durante o treino
+uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128 --logger wandb
+```
+
+
 ---
 
 ## 3. Mapeamento de Configurações
