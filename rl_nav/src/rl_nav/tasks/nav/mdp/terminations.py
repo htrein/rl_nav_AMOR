@@ -5,13 +5,14 @@ from __future__ import annotations
 # SPDX-License-Identifier: BSD-3-Clause
 
 import torch
-
-from isaaclab.assets import Articulation, RigidObject
-from isaaclab.sensors import ContactSensor, RayCaster
 from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from isaaclab.envs import ManagerBasedRLEnv
+
 from isaaclab.managers import SceneEntityCfg
+
+if TYPE_CHECKING:
+    from isaaclab.assets import Articulation, RigidObject
+    from isaaclab.envs import ManagerBasedRLEnv
+    from isaaclab.sensors import ContactSensor, RayCaster
 
 
 def target_reached(
@@ -31,9 +32,17 @@ def obstacle_collision(
     env: ManagerBasedRLEnv,
     collision_threshold: float = 0.52,
     sensor_cfg: SceneEntityCfg = SceneEntityCfg("lidar"),
+    robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    use_footprint_clearance: bool = False,
 ) -> torch.Tensor:
-    """Termina o episódio em falha se o obstáculo estiver mais próximo que o raio do robô."""
     sensor: RayCaster = env.scene.sensors[sensor_cfg.name]
+    if use_footprint_clearance:
+        from rl_nav.tasks.nav.mdp.clearance import compute_lidar_clearance_to_footprint
+
+        robot: Articulation = env.scene[robot_cfg.name]
+        min_clearance = compute_lidar_clearance_to_footprint(sensor, robot)
+        return min_clearance <= collision_threshold
+
     diff = sensor.data.ray_hits_w.torch - sensor.data.pos_w.torch.unsqueeze(1)
     dist = torch.norm(diff, dim=-1)
     dist = torch.nan_to_num(dist, nan=sensor.cfg.max_distance, posinf=sensor.cfg.max_distance)

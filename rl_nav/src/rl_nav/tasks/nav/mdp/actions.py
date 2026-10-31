@@ -139,3 +139,69 @@ class DifferentialDriveVelocityActionCfg(ActionTermCfg):
 
     max_angular_velocity: float = 2.0
     """Velocidade angular máxima em rad/s (Husky nominal max = 2.0 rad/s)."""
+
+
+class HLPPreferenceAction(ActionTerm):
+    """Mapeia ações da política de alto nível (HLP) para o vetor de preferências de Pareto w in Delta^(K-1).
+
+    Embasamento Teórico:
+    - AMOR (Alegre et al., SIGGRAPH 2025): A política de alto nível produz logits em R^K,
+      convertidos via softmax para o simplex de preferências w = [w_prog, w_safe, w_smooth].
+    - APPLR (Xiao et al., ICRA 2021): Seleção adaptativa de parâmetros operacionais baseada
+      no contexto local do ambiente.
+    """
+
+    cfg: HLPPreferenceActionCfg
+
+    def __init__(self, cfg: HLPPreferenceActionCfg, env: ManagerBasedEnv):
+        super().__init__(cfg, env)
+        self._action_dim = cfg.num_objectives
+        self._temperature = cfg.temperature
+        self._raw_actions = torch.zeros(self.num_envs, self._action_dim, device=self.device)
+        self._processed_actions = torch.full(
+            (self.num_envs, self._action_dim),
+            1.0 / self._action_dim,
+            device=self.device,
+            dtype=torch.float32,
+        )
+
+    @property
+    def action_dim(self) -> int:
+        return self._action_dim
+
+    @property
+    def raw_actions(self) -> torch.Tensor:
+        return self._raw_actions
+
+    @property
+    def processed_actions(self) -> torch.Tensor:
+        return self._processed_actions
+
+    def process_actions(self, actions: torch.Tensor):
+        self._raw_actions[:] = actions
+        w = torch.softmax(actions / self._temperature, dim=-1)
+        self._processed_actions[:] = w
+        self._env.preference_vector = w
+        self._env.fixed_preference_vector = w
+
+    def apply_actions(self):
+        pass
+
+    def reset(self, env_ids: Sequence[int] | None = None) -> None:
+        if env_ids is None:
+            self._raw_actions.zero_()
+            self._processed_actions.fill_(1.0 / self._action_dim)
+        else:
+            self._raw_actions[env_ids] = 0.0
+            self._processed_actions[env_ids] = 1.0 / self._action_dim
+
+
+@configclass
+class HLPPreferenceActionCfg(ActionTermCfg):
+    """Configuração para ação de preferência de Pareto da HLP."""
+
+    class_type: type[ActionTerm] = HLPPreferenceAction
+    asset_name: str = MISSING
+    num_objectives: int = 3
+    temperature: float = 1.0
+

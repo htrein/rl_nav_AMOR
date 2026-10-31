@@ -1,0 +1,306 @@
+from __future__ import annotations
+
+# Copyright (c) 2022-2026, The Isaac Lab Project Developers.
+# All rights reserved.
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# ==============================================================================
+# ATRIBUICAO E ORIGEM:
+# Carregador procedural e conversor geometrico do dataset BARN (Benchmark for
+# Autonomous Robot Navigation) da University of Texas at Austin.
+#
+# Referencias Oficiais:
+# - Perille, D., Truong, A., Xiao, X., & Stone, P., "Benchmarking Metric Ground
+#   Navigation", IEEE International Symposium on Safety, Security, and Rescue
+#   Robotics (SSRR), 2020.
+# - Repositório de geracao dos mundos: https://github.com/dperille/jackal-map-creation
+#   (arquivos gen_world_ca.py e world_writer.py).
+# - Repositório oficial de competicao: https://github.com/Daffan/the-barn-challenge
+#   (arquivo run.py).
+# ==============================================================================
+
+import math
+import os
+import re
+import urllib.request
+import zipfile
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import numpy as np
+import torch
+
+BARN_DATASET_URL = "https://www.cs.utexas.edu/~xiao/BARN/BARN_dataset.zip"
+NUM_BARN_WORLDS = 300
+BARN_TRAIN_WORLDS = (0, 249)  # 250 mundos de treino (conforme APPLR / Xu et al., ICRA 2021)
+BARN_TEST_WORLDS = (250, 299)  # 50 mundos de teste nao vistos
+BARN_GRID_SIZE = 30
+BARN_CYLINDER_RADIUS = 0.075
+BARN_CYLINDER_HEIGHT = 1.0
+BARN_CELL_SIZE = BARN_CYLINDER_RADIUS * 2.0  # 0.15 m
+BARN_CONTAIN_WALL_LENGTH = 5.0
+MAX_BARN_CYLINDERS = 209
+
+# Translacao rigida (dx, dy) do referencial Gazebo original do BARN para centralizar
+# a arena de navegacao em (0.0, 0.0) no frame local de cada ambiente do Isaac Lab.
+# No Gazebo original: x in [-4.50, 0.00] (centro -2.25), y in [0.00, 13.00] (centro 6.50).
+BARN_ORIGIN_SHIFT_X = 2.25
+BARN_ORIGIN_SHIFT_Y = -6.50
+
+# Posicoes canônicas de partida e chegada de run.py (Daffan/the-barn-challenge)
+# Original Gazebo: INIT = (-2.25, 3.0, pi/2), GOAL = (-2.25, 13.0)
+BARN_START_XY = (0.0, 3.0 + BARN_ORIGIN_SHIFT_Y)  # (0.0, -3.50)
+BARN_START_YAW = math.pi / 2.0
+BARN_GOAL_XY = (0.0, 13.0 + BARN_ORIGIN_SHIFT_Y)  # (0.0, +6.50)
+
+# Coordenadas de estacionamento aereo (z = 5.0 m) para cilindros inativos no pool fixo
+PARKED_Z = 5.0
+ACTIVE_CYLINDER_Z = 0.51
+
+
+@dataclass(frozen=True)
+class BarnDatasetTensors:
+    """Tensores pre-computados para os 300 mundos estaticos do benchmark BARN."""
+
+    cylinder_positions_local: torch.Tensor  # (300, MAX_BARN_CYLINDERS, 3)
+    cylinder_counts: torch.Tensor           # (300,)
+    optimal_path_lengths: torch.Tensor      # (300,)
+    # Caminho A* no frame local, completado repetindo o ultimo ponto ate o maior comprimento.
+    reference_paths_local: torch.Tensor     # (300, P, 2)
+    reference_path_arclength: torch.Tensor  # (300, P)
+
+
+def resolve_barn_dataset_dir(custom_dir: str | None = None, auto_download: bool = True) -> str:
+    """Localiza ou baixa automaticamente o dataset oficial BARN (300 mundos)."""
+    if custom_dir is not None:
+        grid_0_custom = os.path.join(custom_dir, "grid_files", "grid_0.npy")
+        if os.path.isfile(grid_0_custom):
+            return custom_dir
+        if not auto_download:
+            raise FileNotFoundError(f"Dataset BARN nao encontrado em '{custom_dir}'.")
+        target_root = custom_dir
+        dataset_dir = os.path.join(target_root, "BARN_dataset")
+    else:
+        current_dir = os.path.dirname(os.path.abspath(__file__))
+        rl_nav_root = os.path.abspath(os.path.join(current_dir, "../../../.."))
+        target_root = os.path.join(rl_nav_root, "assets", "data", "barn")
+        dataset_dir = os.path.join(target_root, "BARN_dataset")
+
+    grid_0 = os.path.join(dataset_dir, "grid_files", "grid_0.npy")
+    if os.path.isfile(grid_0):
+        return dataset_dir
+
+    if not auto_download:
+        raise FileNotFoundError(f"Dataset BARN nao encontrado em '{dataset_dir}'.")
+
+    os.makedirs(target_root, exist_ok=True)
+    zip_path = os.path.join(target_root, "BARN_dataset.zip")
+    urllib.request.urlretrieve(BARN_DATASET_URL, zip_path)
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        zf.extractall(target_root)
+    os.remove(zip_path)
+    return dataset_dir
+
+
+def is_interior_surrounded(grid: np.ndarray, row: int, col: int) -> bool:
+    """Reproduz WorldWriter._neighbors_filled de dperille/jackal-map-creation.
+
+    Retorna True se todas as 8 celulas vizinhas de (row, col) estiverem preenchidas,
+    permitindo omitir cilindros internos inacessiveis ao robo e ao LiDAR.
+    """
+    rows, cols = grid.shape
+    if row <= 0 or row >= rows - 1 or col <= 0 or col >= cols - 1:
+        return False
+    return bool(np.all(grid[row - 1 : row + 2, col - 1 : col + 2] == 1))
+
+
+def compute_barn_field_origin() -> tuple[float, float]:
+    """Calcula as coordenadas (r_upper, c_field) identicas ao WorldWriter original."""
+    r_shift = -(BARN_GRID_SIZE - 1) * BARN_CELL_SIZE
+    r_lower = -BARN_CYLINDER_RADIUS
+    r_upper = r_shift - BARN_CYLINDER_RADIUS
+
+    c_lower = BARN_CYLINDER_RADIUS
+    c_upper = BARN_CYLINDER_RADIUS + BARN_CONTAIN_WALL_LENGTH
+    c_coord = c_lower + BARN_CELL_SIZE
+    while c_coord <= c_upper:
+        c_coord += BARN_CELL_SIZE
+    return r_upper, c_coord
+
+
+def extract_interior_cylinder_xy(
+    grid: np.ndarray,
+    centered: bool = True,
+) -> np.ndarray:
+    """Extrai as coordenadas (x, y) dos cilindros internos (1 <= r <= 28) de um grid 30x30.
+
+    As linhas r = 0 e r = 29 sao sempre 100% preenchidas nos 300 mundos do BARN e
+    correspondem as paredes laterais retas representadas por cuboides estaticos.
+    """
+    r_upper, c_field = compute_barn_field_origin()
+    shift_x = BARN_ORIGIN_SHIFT_X if centered else 0.0
+    shift_y = BARN_ORIGIN_SHIFT_Y if centered else 0.0
+
+    coords = []
+    for r in range(1, BARN_GRID_SIZE - 1):
+        for c in range(BARN_GRID_SIZE):
+            if grid[r, c] == 1 and not is_interior_surrounded(grid, r, c):
+                gx = r_upper + r * BARN_CELL_SIZE + shift_x
+                gy = c_field + c * BARN_CELL_SIZE + shift_y
+                coords.append((gx, gy))
+
+    if not coords:
+        return np.zeros((0, 2), dtype=np.float32)
+    return np.asarray(coords, dtype=np.float32)
+
+
+def path_coord_to_gazebo_coord(row: float, col: float) -> tuple[float, float]:
+    """Converte indices do caminho A* (path_*.npy) para metros (run.py do BARN Challenge)."""
+    r_shift = -BARN_CYLINDER_RADIUS - (BARN_GRID_SIZE * BARN_CELL_SIZE)
+    c_shift = BARN_CYLINDER_RADIUS + BARN_CONTAIN_WALL_LENGTH
+    gazebo_x = row * BARN_CELL_SIZE + r_shift
+    gazebo_y = col * BARN_CELL_SIZE + c_shift
+    return gazebo_x, gazebo_y
+
+
+def reference_path_gazebo_xy(path_array: np.ndarray) -> np.ndarray:
+    """Caminho A* do dataset em metros (frame Gazebo), com partida e chegada de run.py nas pontas."""
+    init_gazebo = (-2.25, 3.0)
+    goal_gazebo = (-2.25, 13.0)
+    pts = [path_coord_to_gazebo_coord(float(p[0]), float(p[1])) for p in path_array]
+    pts.insert(0, init_gazebo)
+    pts.append(goal_gazebo)
+    return np.asarray(pts, dtype=np.float64)
+
+
+def compute_optimal_path_length(path_array: np.ndarray) -> float:
+    """Calcula o comprimento do caminho A* de referencia identico a run.py do BARN."""
+    pts_np = reference_path_gazebo_xy(path_array)
+    diffs = pts_np[1:] - pts_np[:-1]
+    return float(np.sum(np.linalg.norm(diffs, axis=-1)))
+
+
+def compute_barn_navigation_metric(
+    success: bool,
+    actual_time_s: float,
+    optimal_path_length_m: float,
+    max_speed_m_s: float = 2.0,
+) -> float:
+    """Calcula a metrica oficial de navegacao do ICRA BARN Challenge (Xiao et al.).
+
+    S_BARN = 1_success * T_opt / clip(T_actual, 2 * T_opt, 8 * T_opt), onde T_opt = L* / v_max.
+    Valor maximo teorico igual a 0.50 (quando T_actual <= 2 * T_opt).
+    """
+    if not success or optimal_path_length_m <= 0.0:
+        return 0.0
+    optimal_time = optimal_path_length_m / max_speed_m_s
+    clipped_time = float(np.clip(actual_time_s, 2.0 * optimal_time, 8.0 * optimal_time))
+    return float(optimal_time / clipped_time)
+
+
+def compute_applr_traversal_time(
+    success: bool,
+    actual_time_s: float,
+    max_time_s: float = 50.0,
+    penalty_s: float = 20.0,
+) -> float:
+    """Calcula o tempo de travessia penalizado conforme APPLR (Xu et al., ICRA 2021).
+
+    Em caso de sucesso, retorna o tempo efetivo de percurso (limitado a max_time_s).
+    Em caso de falha (colisao ou timeout), penaliza com max_time_s + penalty_s (50s + 20s = 70s).
+    """
+    if success:
+        return float(min(actual_time_s, max_time_s))
+    return float(max_time_s + penalty_s)
+
+
+def default_parked_xy(slot_idx: int) -> tuple[float, float]:
+    """Gera posicao estacionada sem sobreposicao para o cilindro slot_idx."""
+    col = slot_idx % 30
+    row = slot_idx // 30
+    return (col * 0.25 - 3.625, -8.0 - row * 0.25)
+
+
+_BARN_SHAPE_RE = re.compile(r"/env_(\d+)/BarnCyl_(\d+)/")
+
+
+def resolve_barn_shape_indices(
+    shape_labels: Sequence[str],
+    num_envs: int,
+    device: str | torch.device = "cpu",
+) -> torch.Tensor:
+    """Mapeia os rotulos de geometria do Newton para indices (num_envs, MAX_BARN_CYLINDERS)."""
+    indices = np.full((num_envs, MAX_BARN_CYLINDERS), -1, dtype=np.int64)
+    for shape_idx, label in enumerate(shape_labels):
+        match = _BARN_SHAPE_RE.search(label)
+        if match is not None:
+            env_idx = int(match.group(1))
+            cyl_idx = int(match.group(2))
+            if 0 <= env_idx < num_envs and 0 <= cyl_idx < MAX_BARN_CYLINDERS:
+                indices[env_idx, cyl_idx] = shape_idx
+    if np.any(indices < 0):
+        missing = int(np.sum(indices < 0))
+        raise RuntimeError(f"Nao foi possivel localizar {missing} formas BarnCyl no modelo Newton.")
+    return torch.tensor(indices, device=device, dtype=torch.long)
+
+
+_CACHED_DATASET: dict[tuple[str, str], BarnDatasetTensors] = {}
+
+
+def load_barn_dataset_tensors(
+    device: str | torch.device = "cpu",
+    dataset_dir: str | None = None,
+) -> BarnDatasetTensors:
+    """Carrega e memoriza os 300 mundos BARN em tensores PyTorch no dispositivo alvo."""
+    resolved_dir = resolve_barn_dataset_dir(dataset_dir, auto_download=True)
+    device_str = str(torch.device(device))
+    cache_key = (resolved_dir, device_str)
+    if cache_key in _CACHED_DATASET:
+        return _CACHED_DATASET[cache_key]
+
+    positions = np.zeros((NUM_BARN_WORLDS, MAX_BARN_CYLINDERS, 3), dtype=np.float32)
+    counts = np.zeros((NUM_BARN_WORLDS,), dtype=np.int32)
+    path_lengths = np.zeros((NUM_BARN_WORLDS,), dtype=np.float32)
+    reference_paths: list[np.ndarray] = []
+
+    for slot in range(MAX_BARN_CYLINDERS):
+        px, py = default_parked_xy(slot)
+        positions[:, slot, 0] = px
+        positions[:, slot, 1] = py
+        positions[:, slot, 2] = PARKED_Z
+
+    for world_idx in range(NUM_BARN_WORLDS):
+        grid_path = os.path.join(resolved_dir, "grid_files", f"grid_{world_idx}.npy")
+        path_file = os.path.join(resolved_dir, "path_files", f"path_{world_idx}.npy")
+
+        grid = np.load(grid_path)
+        xy = extract_interior_cylinder_xy(grid, centered=True)
+        n_cyl = min(len(xy), MAX_BARN_CYLINDERS)
+        counts[world_idx] = n_cyl
+        if n_cyl > 0:
+            positions[world_idx, :n_cyl, :2] = xy[:n_cyl]
+            positions[world_idx, :n_cyl, 2] = ACTIVE_CYLINDER_Z
+
+        # Sem arquivo de caminho, a referencia degenera na reta partida -> chegada (10 m).
+        path_arr = np.load(path_file) if os.path.isfile(path_file) else np.zeros((0, 2))
+        path_lengths[world_idx] = compute_optimal_path_length(path_arr)
+        path_xy = reference_path_gazebo_xy(path_arr)
+        path_xy[:, 0] += BARN_ORIGIN_SHIFT_X
+        path_xy[:, 1] += BARN_ORIGIN_SHIFT_Y
+        reference_paths.append(path_xy)
+
+    max_points = max(len(p) for p in reference_paths)
+    padded_paths = np.stack([np.concatenate([p, np.repeat(p[-1:], max_points - len(p), axis=0)]) for p in reference_paths])
+    segment_lengths = np.linalg.norm(np.diff(padded_paths, axis=1), axis=-1)
+    arclength = np.concatenate([np.zeros((NUM_BARN_WORLDS, 1)), np.cumsum(segment_lengths, axis=1)], axis=1)
+
+    tensors = BarnDatasetTensors(
+        cylinder_positions_local=torch.tensor(positions, device=device, dtype=torch.float32),
+        cylinder_counts=torch.tensor(counts, device=device, dtype=torch.int32),
+        optimal_path_lengths=torch.tensor(path_lengths, device=device, dtype=torch.float32),
+        reference_paths_local=torch.tensor(padded_paths, device=device, dtype=torch.float32),
+        reference_path_arclength=torch.tensor(arclength, device=device, dtype=torch.float32),
+    )
+    _CACHED_DATASET[cache_key] = tensors
+    return tensors

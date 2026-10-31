@@ -5,15 +5,14 @@ from __future__ import annotations
 # SPDX-License-Identifier: BSD-3-Clause
 
 import torch
+from typing import TYPE_CHECKING
 
 import isaaclab.utils.math as math_utils
-from isaaclab.assets import Articulation, RigidObject
-from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from isaaclab.envs import ManagerBasedRLEnv
 from isaaclab.managers import SceneEntityCfg
-from typing import TYPE_CHECKING
+
 if TYPE_CHECKING:
+    from isaaclab.assets import Articulation, RigidObject
+    from isaaclab.envs import ManagerBasedRLEnv
     from isaaclab.sensors import RayCaster
 
 
@@ -97,3 +96,147 @@ def preference_vector(
             dtype=torch.float32,
         )
     return env.preference_vector
+
+
+def online_local_goal_in_robot_frame(
+    env: ManagerBasedRLEnv,
+    robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    target_cfg: SceneEntityCfg = SceneEntityCfg("target"),
+    sensor_cfg: SceneEntityCfg = SceneEntityCfg("lidar"),
+    origin_xy: tuple[float, float] = (-2.5, -7.0),
+    grid_size: tuple[int, int] = (140, 50),
+    resolution_m: float = 0.10,
+    inflation_radius_m: float = 0.22,
+    lookahead_steps: int = 10,
+    adaptive_lookahead: bool = True,
+    min_lookahead_steps: int = 4,
+    max_lookahead_steps: int = 10,
+    clearance_low_m: float = 0.20,
+    clearance_high_m: float = 0.60,
+) -> torch.Tensor:
+    """Calcula o objetivo local navegável no frame do robô a partir do costmap dinâmico em GPU.
+
+    Inspirado no move_base / costmap_2d do APPLR (Xu et al., ICRA 2021): o mapa é construído
+    online exclusivamente a partir do sensor LiDAR e propagado via campo de distâncias.
+    Quando adaptive_lookahead=True, encurta o lookahead de descida em corredores estreitos
+    (0,35 m - 0,40 m) para prevenir o corte prematuro de quinas contra obstáculos.
+    Retorna tensor (num_envs, 2) com [x_b, y_b] do waypoint local relativo ao robô.
+    """
+    from rl_nav.tasks.nav.planner import cell_to_xy, descend, distance_field, inflate, mark_hits, xy_to_cell
+
+    num_envs = env.num_envs
+    h, w = grid_size
+
+    if not hasattr(env, "_barn_costmap_occupancy") or env._barn_costmap_occupancy.shape != (num_envs, h, w):
+        env._barn_costmap_occupancy = torch.zeros((num_envs, h, w), device=env.device, dtype=torch.bool)
+
+    reset_mask = getattr(env, "reset_buf", None)
+    if isinstance(reset_mask, torch.Tensor) and reset_mask.any():
+        env._barn_costmap_occupancy[reset_mask] = False
+
+    ep_len = getattr(env, "episode_length_buf", None)
+    if isinstance(ep_len, torch.Tensor):
+        fresh = ep_len == 0
+        if fresh.any():
+            env._barn_costmap_occupancy[fresh] = False
+
+    robot: Articulation = env.scene[robot_cfg.name]
+    target: RigidObject = env.scene[target_cfg.name]
+    sensor: RayCaster = env.scene.sensors[sensor_cfg.name]
+
+    origins = env.scene.env_origins[:, :2].unsqueeze(1)
+    hits_local = sensor.data.ray_hits_w.torch[..., :2] - origins
+    ranges = torch.norm(sensor.data.ray_hits_w.torch - sensor.data.pos_w.torch.unsqueeze(1), dim=-1)
+    valid = ranges < (sensor.cfg.max_distance - 0.05)
+
+    mark_hits(env._barn_costmap_occupancy, hits_local, valid, origin_xy, resolution_m)
+    lethal = inflate(env._barn_costmap_occupancy, radius_m=inflation_radius_m, resolution_m=resolution_m)
+
+    target_pos_local = target.data.root_pos_w.torch[:, :2] - env.scene.env_origins[:, :2]
+    robot_pos_local = robot.data.root_pos_w.torch[:, :2] - env.scene.env_origins[:, :2]
+
+    goal_cells = xy_to_cell(target_pos_local, origin_xy, resolution_m)
+    dist = distance_field(lethal, goal_cells, resolution_m=resolution_m)
+
+    start_cells = xy_to_cell(robot_pos_local, origin_xy, resolution_m)
+
+    if adaptive_lookahead:
+        from rl_nav.tasks.nav.mdp.clearance import compute_lidar_clearance_to_footprint
+
+        min_clearance = compute_lidar_clearance_to_footprint(sensor, robot)
+        ratio = ((min_clearance - clearance_low_m) / (clearance_high_m - clearance_low_m)).clamp(0.0, 1.0)
+        steps = torch.round(min_lookahead_steps + ratio * (max_lookahead_steps - min_lookahead_steps)).long()
+    else:
+        steps = lookahead_steps
+
+    waypoint_cells = descend(dist, start_cells, num_steps=steps)
+    waypoint_local = cell_to_xy(waypoint_cells, origin_xy, resolution_m)
+
+    # Se a celula inicial do robo nao tiver caminho livre no costmap parcial (dist == inf):
+    start_dist = dist[torch.arange(num_envs, device=env.device), start_cells[:, 0].clamp(0, h - 1), start_cells[:, 1].clamp(0, w - 1)]
+    is_inf = torch.isinf(start_dist)
+    if is_inf.any():
+        target_dir = target_pos_local - robot_pos_local
+        target_norm = torch.norm(target_dir, dim=-1, keepdim=True).clamp(min=1e-3)
+        if isinstance(steps, torch.Tensor):
+            fallback_dist = (steps.float() * resolution_m).unsqueeze(-1)
+        else:
+            fallback_dist = steps * resolution_m
+        fallback_local = robot_pos_local + (target_dir / target_norm) * fallback_dist
+        waypoint_local = torch.where(is_inf.unsqueeze(-1), fallback_local, waypoint_local)
+
+    diff_w = torch.cat([waypoint_local - robot_pos_local, torch.zeros((num_envs, 1), device=env.device)], dim=-1)
+    waypoint_b = math_utils.quat_apply_inverse(robot.data.root_quat_w.torch, diff_w)[:, :2]
+    res = torch.nan_to_num(waypoint_b, nan=0.0)
+    env._barn_cached_local_goal = res
+    return res
+
+
+def privileged_reference_path_critic_features(
+    env: ManagerBasedRLEnv,
+    robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Features do caminho A* de referência do dataset BARN para o crítico assimétrico (Pinto et al., RSS 2018).
+
+    Retorna tensor (num_envs, 5) com:
+    - [0]: Distância restante ao longo do caminho ótimo até a chegada (normalizada por 10 m).
+    - [1:3]: Vetor tangente da rota ótima no ponto mais próximo expresso no frame do robô [tx_b, ty_b].
+    - [3:5]: Vetor de deslocamento lateral em relação ao ponto mais próximo da rota [dx_b, dy_b].
+    """
+    from rl_nav.tasks.nav.barn_loader import load_barn_dataset_tensors
+
+    dataset = load_barn_dataset_tensors(device=env.device)
+    robot: Articulation = env.scene[robot_cfg.name]
+    num_envs = env.num_envs
+
+    world_ids = getattr(env, "barn_world_ids", None)
+    if not isinstance(world_ids, torch.Tensor):
+        world_ids = torch.zeros(num_envs, device=env.device, dtype=torch.long)
+
+    paths = dataset.reference_paths_local[world_ids]
+    arclength = dataset.reference_path_arclength[world_ids]
+    optimal_length = dataset.optimal_path_lengths[world_ids]
+
+    p_robot = (robot.data.root_pos_w.torch[:, :2] - env.scene.env_origins[:, :2]).unsqueeze(1)
+    diff = paths - p_robot
+    dist_sq = torch.sum(diff * diff, dim=-1)
+    closest_idx = torch.argmin(dist_sq, dim=-1)
+
+    env_idx = torch.arange(num_envs, device=env.device)
+    s_closest = arclength[env_idx, closest_idx]
+    remaining_dist = torch.clamp((optimal_length - s_closest) / 10.0, min=0.0, max=2.0).unsqueeze(-1)
+
+    closest_diff_xy = diff[env_idx, closest_idx]
+    closest_diff_w = torch.cat([closest_diff_xy, torch.zeros((num_envs, 1), device=env.device)], dim=-1)
+    offset_b = math_utils.quat_apply_inverse(robot.data.root_quat_w.torch, closest_diff_w)[:, :2]
+
+    next_idx = torch.clamp(closest_idx + 1, max=paths.shape[1] - 1)
+    tangent_xy = paths[env_idx, next_idx] - paths[env_idx, closest_idx]
+    tangent_norm = torch.norm(tangent_xy, dim=-1, keepdim=True).clamp(min=1e-4)
+    tangent_unit = tangent_xy / tangent_norm
+    tangent_w = torch.cat([tangent_unit, torch.zeros((num_envs, 1), device=env.device)], dim=-1)
+    tangent_b = math_utils.quat_apply_inverse(robot.data.root_quat_w.torch, tangent_w)[:, :2]
+
+    features = torch.cat([remaining_dist, tangent_b, offset_b], dim=-1)
+    return torch.nan_to_num(features, nan=0.0)
+

@@ -45,3 +45,6 @@ imgui.ini
 
 # Caches de runtime do Omniverse
 .cache/
+
+# Dataset externo BARN (baixado sob demanda via barn_loader)
+rl_nav/assets/data/barn/
