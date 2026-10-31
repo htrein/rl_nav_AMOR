@@ -20,6 +20,7 @@ from __future__ import annotations
 # ==============================================================================
 
 import inspect
+import math
 import torch
 from rsl_rl.algorithms import PPO
 from rsl_rl.algorithms.ppo import resolve_rnd_config, resolve_symmetry_config
@@ -40,7 +41,7 @@ class MOPPO(PPO):
         critic: MLPModel,
         storage: MOPPORolloutStorage,
         num_objectives: int = 3,
-        objective_term_mapping: dict[int, list[str]] | None = None,
+        objective_term_mapping: dict[int | str, list[str]] | None = None,
         env: VecEnv | None = None,
         **kwargs,
     ) -> None:
@@ -55,13 +56,22 @@ class MOPPO(PPO):
                 "safety_penalty",
                 "speed_near_obstacle_penalty",
                 "collision_penalty",
-                "heading_penalty",
-                "spin_penalty",
-                "heading_alignment_penalty",
-                "angular_velocity_penalty",
+                "alive",
             ],
-            2: ["action_rate", "action_rate_l2"],
+            2: [
+                "action_rate",
+                "action_rate_l2",
+                "spin_penalty",
+                "angular_velocity_penalty",
+                "heading_penalty",
+                "heading_alignment_penalty",
+                "alive",
+            ],
         }
+        dist = getattr(self.actor, "distribution", None)
+        if dist is not None and hasattr(dist, "std_range"):
+            dist.std_range = [0.05, 0.85]
+            dist.log_std_range = [math.log(0.05), math.log(0.85)]
 
     @classmethod
     def construct_algorithm(cls, obs: TensorDict, env: VecEnv, cfg: dict, device: str) -> MOPPO:
@@ -128,9 +138,10 @@ class MOPPO(PPO):
 
             vector_rewards = torch.zeros(self.storage.num_envs, self.num_objectives, device=self.device)
             for obj_idx, terms in self.objective_term_mapping.items():
+                target_idx = int(obj_idx)
                 for name in terms:
                     if name in term_names:
-                        vector_rewards[:, obj_idx] += step_rewards[:, term_names.index(name)]
+                        vector_rewards[:, target_idx] += step_rewards[:, term_names.index(name)]
             self.transition.rewards = torch.nan_to_num(vector_rewards, nan=0.0)
         else:
             if rewards.shape[-1] == self.num_objectives:
