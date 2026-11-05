@@ -76,7 +76,12 @@ def inflate(occupancy: torch.Tensor, radius_m: float, resolution_m: float) -> to
     return inflated.squeeze(1) > 0.0
 
 
-def distance_field(lethal: torch.Tensor, goal_cells: torch.Tensor, resolution_m: float) -> torch.Tensor:
+def distance_field(
+    lethal: torch.Tensor,
+    goal_cells: torch.Tensor,
+    resolution_m: float,
+    start_cells: torch.Tensor | None = None,
+) -> torch.Tensor:
     """Distancia ate o alvo por propagacao de frente em vizinhanca-8 (custo uniforme por passo).
 
     Celulas letais e celulas sem caminho ate o alvo ficam com +inf.
@@ -88,6 +93,10 @@ def distance_field(lethal: torch.Tensor, goal_cells: torch.Tensor, resolution_m:
 
     lethal = lethal.clone()
     lethal[env_idx, goal_row, goal_col] = False
+    if start_cells is not None:
+        start_row = start_cells[:, 0].clamp(0, height - 1)
+        start_col = start_cells[:, 1].clamp(0, width - 1)
+        lethal[env_idx, start_row, start_col] = False
     dist = torch.full((num_envs, 1, height, width), math.inf, device=lethal.device)
     dist[env_idx, 0, goal_row, goal_col] = 0.0
     lethal = lethal.unsqueeze(1)

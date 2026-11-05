@@ -36,10 +36,10 @@ JACKAL_CFG = ArticulationCfg(
     actuators={
         "drive": ImplicitActuatorCfg(
             joint_names_expr=[".*_wheel_joint"],
-            effort_limit=20.0,
-            velocity_limit=20.0,
+            effort_limit=40.0,
+            velocity_limit=25.0,
             stiffness=0.0,
-            damping=5.0,
+            damping=15.0,
         )
     },
 )

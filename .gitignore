@@ -21,6 +21,8 @@ dist/
 # Checkpoints, pesos treinados e gravações (grandes demais para git)
 logs/
 */logs/
+bags/
+*/bags/
 *.pt
 *.pth
 *.onnx

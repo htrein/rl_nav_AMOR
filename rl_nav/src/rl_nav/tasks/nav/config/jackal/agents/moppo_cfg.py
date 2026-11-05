@@ -16,11 +16,11 @@ class JackalMOPPORunnerCfg(PPORunnerCfg):
         self.algorithm.entropy_coef = 0.006
 
 
-TASK_AND_COLLISION_TERMS = ["progress", "target_reached", "collision_penalty"]
+TASK_AND_COLLISION_TERMS = ["progress", "forward_vel", "target_reached", "collision_penalty"]
 
 BARN_OBJECTIVE_TERM_MAPPING = {
-    "0": [*TASK_AND_COLLISION_TERMS, "forward_vel"],
-    "1": [*TASK_AND_COLLISION_TERMS, "safety_penalty"],
+    "0": [*TASK_AND_COLLISION_TERMS],
+    "1": [*TASK_AND_COLLISION_TERMS, "safety_penalty", "speed_near_obstacle_penalty"],
     "2": [*TASK_AND_COLLISION_TERMS, "action_rate", "spin_penalty", "heading_penalty"],
 }
 
@@ -38,3 +38,9 @@ class JackalBarnMOPPORunnerCfg(JackalBarnPPORunnerCfg):
         self.algorithm.objective_term_mapping = BARN_OBJECTIVE_TERM_MAPPING
         # 1 / (1 - gamma) = 500 passos a 25 Hz, cobrindo os ~20 s tipicos de travessia do BARN.
         self.algorithm.gamma = 0.998
+        # Parametros de incerteza epistemica uGPI (Alegre et al., JAAMAS 2026) calibrados
+        self.algorithm.use_ugpi_lcb = True
+        self.algorithm.ugpi_confidence = 0.85
+        self.algorithm.ugpi_lcb_type = "std"
+        self.algorithm.ugpi_lambda = 0.5
+        self.algorithm.ugpi_ensemble_size = 4

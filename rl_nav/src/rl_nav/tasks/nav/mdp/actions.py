@@ -56,6 +56,8 @@ class DifferentialDriveVelocityAction(ActionTerm):
         self.v_min = self.cfg.min_linear_velocity
         self.v_max = self.cfg.max_linear_velocity
         self.w_max = self.cfg.max_angular_velocity
+        self.max_lin_acc = getattr(self.cfg, "max_linear_acceleration", None)
+        self.max_ang_acc = getattr(self.cfg, "max_angular_acceleration", None)
 
     @property
     def action_dim(self) -> int:
@@ -77,10 +79,24 @@ class DifferentialDriveVelocityAction(ActionTerm):
         v = self.v_min + (u_v + 1.0) * 0.5 * (self.v_max - self.v_min)
 
         # Mapeia ação [:, 1] de [-1, 1] para [-w_max, w_max]
-        u_w = actions[:, 1].clamp(-1.0, 1.0)
-        w = u_w * self.w_max
+        w = actions[:, 1].clamp(-1.0, 1.0) * self.w_max
 
-        # Armazena ações físicas processadas (v, w)
+        # Rampa de aceleracao / Rate limiter (elimina trancos e freiadas brutais instantaneas)
+        max_lin_acc = getattr(self, "max_lin_acc", getattr(self.cfg, "max_linear_acceleration", 2.5))
+        max_ang_acc = getattr(self, "max_ang_acc", getattr(self.cfg, "max_angular_acceleration", 4.0))
+        dt = getattr(self._env, "step_dt", 0.04)
+        if not isinstance(dt, (int, float)):
+            dt = 0.04
+        if max_lin_acc is not None and max_lin_acc > 0.0:
+            max_dv = max_lin_acc * dt
+            prev_v = self._processed_actions[:, 0]
+            v = torch.clamp(v, min=prev_v - max_dv, max=prev_v + max_dv)
+
+        if max_ang_acc is not None and max_ang_acc > 0.0:
+            max_dw = max_ang_acc * dt
+            prev_w = self._processed_actions[:, 1]
+            w = torch.clamp(w, min=prev_w - max_dw, max=prev_w + max_dw)
+
         self._processed_actions[:, 0] = v
         self._processed_actions[:, 1] = w
 
@@ -140,6 +156,12 @@ class DifferentialDriveVelocityActionCfg(ActionTermCfg):
     max_angular_velocity: float = 2.0
     """Velocidade angular máxima em rad/s (Husky nominal max = 2.0 rad/s)."""
 
+    max_linear_acceleration: float | None = None
+    """Aceleração linear máxima em m/s^2 (None desativa rampa)."""
+
+    max_angular_acceleration: float | None = None
+    """Aceleração angular máxima em rad/s^2 (None desativa rampa)."""
+
 
 class HLPPreferenceAction(ActionTerm):
     """Mapeia ações da política de alto nível (HLP) para o vetor de preferências de Pareto w in Delta^(K-1).
@@ -180,6 +202,53 @@ class HLPPreferenceAction(ActionTerm):
     def process_actions(self, actions: torch.Tensor):
         self._raw_actions[:] = actions
         w = torch.softmax(actions / self._temperature, dim=-1)
+
+        # Piso analitico de seguranca para folgas reduzidas (< clearance_threshold)
+        min_floor = getattr(self.cfg, "min_safety_floor", 0.0)
+        c_thresh = getattr(self.cfg, "clearance_threshold", 0.35)
+        sensor_name = getattr(self.cfg, "sensor_name", "lidar")
+        if (
+            min_floor > 0.0
+            and hasattr(self._env, "scene")
+            and hasattr(self._env.scene, "sensors")
+            and sensor_name in self._env.scene.sensors
+        ):
+            from rl_nav.tasks.nav.mdp.clearance import compute_lidar_clearance_to_footprint
+
+            robot = self._asset
+            lidar = self._env.scene.sensors[sensor_name]
+            clearance = compute_lidar_clearance_to_footprint(lidar, robot)
+
+            # Pré-rampa entre (c_thresh + 0.25m) e c_thresh; em clearance <= c_thresh garante w_seg >= min_floor,
+            # escalando ate max(min_floor, 0.70) para folgas muito estreitas (<= 0.15m).
+            pre_band = 0.25
+            pre_ratio = ((c_thresh + pre_band - clearance) / pre_band).clamp(0.0, 1.0)
+            crit_ratio = ((c_thresh - clearance) / max(1e-4, c_thresh - 0.15)).clamp(0.0, 1.0)
+            high_floor = max(min_floor, 0.70)
+            floor_w2 = pre_ratio * min_floor + crit_ratio * (high_floor - min_floor)
+
+            mask = w[:, 1] < floor_w2
+            if mask.any():
+                w_mod = w.clone()
+                deficit = (floor_w2 - w_mod[:, 1]).clamp(min=0.0)
+                # Transfere prioritariamente do excesso de suavidade (w2) para seguranca (w1), preservando a velocidade (w0)
+                from_smooth = torch.minimum(deficit, w_mod[:, 2])
+                w_mod[:, 2] -= from_smooth
+                remaining = deficit - from_smooth
+                w_mod[:, 0] = torch.clamp(w_mod[:, 0] - remaining, min=0.0)
+                w_mod[:, 1] += deficit
+                w = w_mod / w_mod.sum(dim=-1, keepdim=True)
+
+        # Filtro de suavizacao exponencial (EMA) para eliminar descontinuidades em degrau
+        alpha = getattr(self.cfg, "ema_alpha", 0.40)
+        if alpha < 1.0:
+            if not hasattr(self, "_prev_w") or self._prev_w is None:
+                self._prev_w = w.clone()
+            else:
+                w = (1.0 - alpha) * self._prev_w + alpha * w
+                w = w / w.sum(dim=-1, keepdim=True)
+                self._prev_w = w.clone()
+
         self._processed_actions[:] = w
         self._env.preference_vector = w
         self._env.fixed_preference_vector = w
@@ -191,9 +260,15 @@ class HLPPreferenceAction(ActionTerm):
         if env_ids is None:
             self._raw_actions.zero_()
             self._processed_actions.fill_(1.0 / self._action_dim)
+            if hasattr(self, "_prev_w") and self._prev_w is not None:
+                self._prev_w.fill_(1.0 / self._action_dim)
         else:
             self._raw_actions[env_ids] = 0.0
             self._processed_actions[env_ids] = 1.0 / self._action_dim
+            if hasattr(self, "_prev_w") and self._prev_w is not None:
+                self._prev_w[env_ids] = 1.0 / self._action_dim
+        self._env.preference_vector = self._processed_actions
+        self._env.fixed_preference_vector = self._processed_actions
 
 
 @configclass
@@ -204,4 +279,8 @@ class HLPPreferenceActionCfg(ActionTermCfg):
     asset_name: str = MISSING
     num_objectives: int = 3
     temperature: float = 1.0
+    min_safety_floor: float = 0.40
+    clearance_threshold: float = 0.35
+    sensor_name: str = "lidar"
+    ema_alpha: float = 0.40
 

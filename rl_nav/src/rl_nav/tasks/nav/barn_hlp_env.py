@@ -59,6 +59,10 @@ class JackalBarnHLPEnv(ManagerBasedRLEnv):
             self._elapsed_time_s[env_ids] = 0.0
         if hasattr(self, "_hlp_potential_valid"):
             self._hlp_potential_valid[env_ids] = False
+        if hasattr(self, "scene") and hasattr(self.scene, "sensors"):
+            self.scene.write_data_to_sim()
+            for sensor in self.scene.sensors.values():
+                sensor.update(dt=0.0, force_recompute=True)
 
     def _run_llp_micro_step(self, llp_action: torch.Tensor, active_mask: torch.Tensor):
         self.diff_drive.process_actions(llp_action)
@@ -96,6 +100,9 @@ class JackalBarnHLPEnv(ManagerBasedRLEnv):
         rew_buf = rew_buf - self.hlp_collision_penalty * coll.float()
         rew_buf = rew_buf - self.hlp_timeout_penalty * time_out.float()
 
+        if getattr(self, "micro_step_callback", None) is not None:
+            self.micro_step_callback(llp_action, succ=succ, coll=coll, time_out=time_out)
+
         reset_env_ids = self.reset_buf.nonzero(as_tuple=False).squeeze(-1).int()
         if len(reset_env_ids) > 0:
             self.recorder_manager.record_pre_reset(reset_env_ids)
@@ -126,6 +133,8 @@ class JackalBarnHLPEnv(ManagerBasedRLEnv):
         active_mask = torch.ones(self.num_envs, dtype=torch.bool, device=self.device)
 
         for _ in range(self.macro_decimation):
+            if not active_mask.any():
+                break
             obs = self.obs_buf["policy"]
             obs_llp = assemble_llp_observation(
                 obs,
@@ -138,7 +147,8 @@ class JackalBarnHLPEnv(ManagerBasedRLEnv):
 
             with torch.inference_mode():
                 llp_action = self.llp_policy(obs_llp).clone()
-                llp_action[~active_mask] = 0.0
+                llp_action[~active_mask, 0] = -1.0
+                llp_action[~active_mask, 1] = 0.0
 
             rew, term, tout, succ, coll = self._run_llp_micro_step(llp_action, active_mask)
 

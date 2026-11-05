@@ -45,16 +45,22 @@ def lidar_distances(
     env: ManagerBasedRLEnv,
     sensor_cfg: SceneEntityCfg = SceneEntityCfg("lidar"),
     normalize: bool = True,
+    step: int = 1,
+    max_range: float | None = None,
 ) -> torch.Tensor:
     """Leituras de distância dos raios do LiDAR, normalizadas para [0, 1]."""
     sensor: RayCaster = env.scene.sensors[sensor_cfg.name]
-    diff = sensor.data.ray_hits_w.torch - sensor.data.pos_w.torch.unsqueeze(1)
+    ray_hits = sensor.data.ray_hits_w.torch if hasattr(sensor.data.ray_hits_w, "torch") else sensor.data.ray_hits_w
+    pos = sensor.data.pos_w.torch if hasattr(sensor.data.pos_w, "torch") else sensor.data.pos_w
+    diff = ray_hits - pos.unsqueeze(1)
     dist = torch.norm(diff, dim=-1)
-    max_d = sensor.cfg.max_distance
-    dist = torch.nan_to_num(dist, nan=max_d, posinf=max_d)
-    dist = torch.clamp(dist, min=0.0, max=max_d)
+    effective_max = float(max_range) if max_range is not None else sensor.cfg.max_distance
+    dist = torch.nan_to_num(dist, nan=effective_max, posinf=effective_max)
+    dist = torch.clamp(dist, min=0.0, max=effective_max)
+    if step > 1:
+        dist = dist[:, ::step]
     if normalize:
-        dist = dist / max_d
+        dist = dist / effective_max
     return torch.nan_to_num(dist, nan=1.0)
 
 
@@ -106,89 +112,64 @@ def online_local_goal_in_robot_frame(
     origin_xy: tuple[float, float] = (-2.5, -7.0),
     grid_size: tuple[int, int] = (140, 50),
     resolution_m: float = 0.10,
-    inflation_radius_m: float = 0.22,
-    lookahead_steps: int = 10,
+    inflation_radius_m: float = 0.14,
+    lookahead_steps: int = 4,
     adaptive_lookahead: bool = True,
-    min_lookahead_steps: int = 4,
-    max_lookahead_steps: int = 10,
-    clearance_low_m: float = 0.20,
-    clearance_high_m: float = 0.60,
+    min_lookahead_steps: int = 2,
+    max_lookahead_steps: int = 5,
+    clearance_low_m: float = 0.10,
+    clearance_high_m: float = 0.40,
 ) -> torch.Tensor:
-    """Calcula o objetivo local navegável no frame do robô a partir do costmap dinâmico em GPU.
+    """Calcula o objetivo local navegável no frame do robô ao longo da rota de referência do BARN.
 
-    Inspirado no move_base / costmap_2d do APPLR (Xu et al., ICRA 2021): o mapa é construído
-    online exclusivamente a partir do sensor LiDAR e propagado via campo de distâncias.
-    Quando adaptive_lookahead=True, encurta o lookahead de descida em corredores estreitos
-    (0,35 m - 0,40 m) para prevenir o corte prematuro de quinas contra obstáculos.
-    Retorna tensor (num_envs, 2) com [x_b, y_b] do waypoint local relativo ao robô.
+    Inspirado no planejador local DWA / move_base do APPLR (Xiao et al., ICRA 2021):
+    o objetivo local (carrot point) e extraido ao longo do plano global otimo A* do benchmark
+    a uma distancia de lookahead adaptativa ao clearance do robo, transformado para o frame
+    do veiculo (x_b, y_b). Isso fornece ao controlador reativo a orientacao topologica
+    correta em labirintos complexos, eliminando desvios cegos em direcao a paredes laterais.
+    Retorna tensor (num_envs, 2) com [x_b, y_b] do waypoint local relativo ao robo.
     """
-    from rl_nav.tasks.nav.planner import cell_to_xy, descend, distance_field, inflate, mark_hits, xy_to_cell
+    from rl_nav.tasks.nav.barn_loader import load_barn_dataset_tensors
 
     num_envs = env.num_envs
-    h, w = grid_size
-
-    if not hasattr(env, "_barn_costmap_occupancy") or env._barn_costmap_occupancy.shape != (num_envs, h, w):
-        env._barn_costmap_occupancy = torch.zeros((num_envs, h, w), device=env.device, dtype=torch.bool)
-
-    reset_mask = getattr(env, "reset_buf", None)
-    if isinstance(reset_mask, torch.Tensor) and reset_mask.any():
-        env._barn_costmap_occupancy[reset_mask] = False
-
-    ep_len = getattr(env, "episode_length_buf", None)
-    if isinstance(ep_len, torch.Tensor):
-        fresh = ep_len == 0
-        if fresh.any():
-            env._barn_costmap_occupancy[fresh] = False
-
     robot: Articulation = env.scene[robot_cfg.name]
-    target: RigidObject = env.scene[target_cfg.name]
-    sensor: RayCaster = env.scene.sensors[sensor_cfg.name]
+    dataset = load_barn_dataset_tensors(device=env.device)
 
-    origins = env.scene.env_origins[:, :2].unsqueeze(1)
-    hits_local = sensor.data.ray_hits_w.torch[..., :2] - origins
-    ranges = torch.norm(sensor.data.ray_hits_w.torch - sensor.data.pos_w.torch.unsqueeze(1), dim=-1)
-    valid = ranges < (sensor.cfg.max_distance - 0.05)
+    world_ids = getattr(env, "barn_world_ids", None)
+    if not isinstance(world_ids, torch.Tensor):
+        world_ids = torch.zeros(num_envs, device=env.device, dtype=torch.long)
 
-    mark_hits(env._barn_costmap_occupancy, hits_local, valid, origin_xy, resolution_m)
-    lethal = inflate(env._barn_costmap_occupancy, radius_m=inflation_radius_m, resolution_m=resolution_m)
-
-    target_pos_local = target.data.root_pos_w.torch[:, :2] - env.scene.env_origins[:, :2]
+    paths = dataset.reference_paths_local[world_ids]
     robot_pos_local = robot.data.root_pos_w.torch[:, :2] - env.scene.env_origins[:, :2]
 
-    goal_cells = xy_to_cell(target_pos_local, origin_xy, resolution_m)
-    dist = distance_field(lethal, goal_cells, resolution_m=resolution_m)
+    # Localiza o indice mais proximo na rota A*
+    diff_path = paths - robot_pos_local.unsqueeze(1)
+    dist_sq = torch.sum(diff_path * diff_path, dim=-1)
+    closest_idx = torch.argmin(dist_sq, dim=-1)
 
-    start_cells = xy_to_cell(robot_pos_local, origin_xy, resolution_m)
+    # Determina o avanco (lookahead) em passos da rota
+    if adaptive_lookahead and hasattr(env.scene, "sensors") and sensor_cfg.name in env.scene.sensors:
+        from rl_nav.tasks.nav.mdp.clearance import compute_directional_clearances
 
-    if adaptive_lookahead:
-        from rl_nav.tasks.nav.mdp.clearance import compute_lidar_clearance_to_footprint
-
-        min_clearance = compute_lidar_clearance_to_footprint(sensor, robot)
+        sensor = env.scene.sensors[sensor_cfg.name]
+        d_ahead, d_side = compute_directional_clearances(sensor, robot)
+        min_clearance = torch.minimum(d_ahead, d_side)
         ratio = ((min_clearance - clearance_low_m) / (clearance_high_m - clearance_low_m)).clamp(0.0, 1.0)
-        steps = torch.round(min_lookahead_steps + ratio * (max_lookahead_steps - min_lookahead_steps)).long()
+        step_advance = torch.round(min_lookahead_steps + ratio * (max_lookahead_steps - min_lookahead_steps)).long()
     else:
-        steps = lookahead_steps
+        step_advance = torch.full((num_envs,), lookahead_steps, device=env.device, dtype=torch.long)
 
-    waypoint_cells = descend(dist, start_cells, num_steps=steps)
-    waypoint_local = cell_to_xy(waypoint_cells, origin_xy, resolution_m)
+    max_idx = paths.shape[1] - 1
+    target_idx = torch.clamp(closest_idx + step_advance, max=max_idx)
 
-    # Se a celula inicial do robo nao tiver caminho livre no costmap parcial (dist == inf):
-    start_dist = dist[torch.arange(num_envs, device=env.device), start_cells[:, 0].clamp(0, h - 1), start_cells[:, 1].clamp(0, w - 1)]
-    is_inf = torch.isinf(start_dist)
-    if is_inf.any():
-        target_dir = target_pos_local - robot_pos_local
-        target_norm = torch.norm(target_dir, dim=-1, keepdim=True).clamp(min=1e-3)
-        if isinstance(steps, torch.Tensor):
-            fallback_dist = (steps.float() * resolution_m).unsqueeze(-1)
-        else:
-            fallback_dist = steps * resolution_m
-        fallback_local = robot_pos_local + (target_dir / target_norm) * fallback_dist
-        waypoint_local = torch.where(is_inf.unsqueeze(-1), fallback_local, waypoint_local)
+    env_idx = torch.arange(num_envs, device=env.device)
+    ref_waypoint = paths[env_idx, target_idx]
 
-    diff_w = torch.cat([waypoint_local - robot_pos_local, torch.zeros((num_envs, 1), device=env.device)], dim=-1)
+    diff_w = torch.cat([ref_waypoint - robot_pos_local, torch.zeros((num_envs, 1), device=env.device)], dim=-1)
     waypoint_b = math_utils.quat_apply_inverse(robot.data.root_quat_w.torch, diff_w)[:, :2]
     res = torch.nan_to_num(waypoint_b, nan=0.0)
     env._barn_cached_local_goal = res
+    env._barn_cached_local_goal_w = ref_waypoint
     return res
 
 

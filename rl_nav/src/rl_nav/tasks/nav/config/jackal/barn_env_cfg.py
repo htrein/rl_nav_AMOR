@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 
 import isaaclab.sim as sim_utils
+from isaaclab.sim.spawners.materials import RigidBodyMaterialBaseCfg
 from isaaclab.assets import AssetBaseCfg, ArticulationCfg, RigidObjectCfg
 from isaaclab.envs import ManagerBasedRLEnvCfg
 from isaaclab.managers import EventTermCfg as EventTerm
@@ -36,6 +37,7 @@ from isaaclab.utils import configclass
 from isaaclab.visualizers import VisualizerCfg
 
 import rl_nav.tasks.nav.mdp as mdp
+from rl_nav.tasks.nav.mdp.actions import DifferentialDriveVelocityActionCfg
 from rl_nav.tasks.nav.barn_loader import (
     BARN_CYLINDER_HEIGHT,
     BARN_CYLINDER_RADIUS,
@@ -90,7 +92,14 @@ class BarnNavSceneCfg(InteractiveSceneCfg):
 
     ground = AssetBaseCfg(
         prim_path="/World/ground",
-        spawn=sim_utils.GroundPlaneCfg(size=(200.0, 200.0)),
+        spawn=sim_utils.GroundPlaneCfg(
+            size=(200.0, 200.0),
+            physics_material=RigidBodyMaterialBaseCfg(
+                static_friction=0.60,
+                dynamic_friction=0.50,
+                restitution=0.0,
+            ),
+        ),
     )
 
     robot: ArticulationCfg = JACKAL_CFG.replace(
@@ -158,8 +167,8 @@ class BarnNavSceneCfg(InteractiveSceneCfg):
         pattern_cfg=patterns.LidarPatternCfg(
             channels=1,
             vertical_fov_range=(0.0, 0.0),
-            horizontal_fov_range=(-180.0, 180.0),
-            horizontal_res=4.0,
+            horizontal_fov_range=(-135.0, 135.0),
+            horizontal_res=270.0 / 719.0,
         ),
         max_distance=4.0,
         mesh_prim_paths=["/World/ground"],
@@ -236,7 +245,10 @@ class BarnMOPPOEventCfg(BarnEventCfg):
     sample_preference = EventTerm(
         func=mdp.sample_preference_vector,
         mode="reset",
-        params={"alpha": (1.0, 1.0, 1.0)},
+        params={
+            "alpha": (1.0, 1.0, 1.0),
+            "sampling_mode": "corner_weights",
+        },
     )
 
 
@@ -246,8 +258,17 @@ class BarnObservationsCfg(ObservationsCfg):
 
     @configclass
     class PolicyCfg(ObservationsCfg.PolicyCfg):
+        lidar = ObsTerm(func=mdp.lidar_distances, params={"max_range": 2.0})
         last_action = ObsTerm(func=mdp.last_action)
-        local_goal = ObsTerm(func=mdp.online_local_goal_in_robot_frame)
+        local_goal = ObsTerm(
+            func=mdp.online_local_goal_in_robot_frame,
+            params={
+                "min_lookahead_steps": 2,
+                "max_lookahead_steps": 5,
+                "clearance_low_m": 0.10,
+                "clearance_high_m": 0.40,
+            },
+        )
 
     @configclass
     class CriticCfg(ObsGroup):
@@ -279,21 +300,25 @@ class BarnRewardsCfg(RewardsCfg):
     progress = RewTerm(func=mdp.local_goal_progress, weight=5.0)
     forward_vel = RewTerm(func=mdp.local_goal_forward_velocity, weight=1.0)
     heading_penalty = RewTerm(func=mdp.local_goal_heading_penalty, weight=-1.5)
-    target_reached = RewTerm(func=mdp.target_reached_bonus, params={"threshold": 0.35}, weight=15.0)
+    target_reached = RewTerm(func=mdp.target_reached_bonus, params={"threshold": 0.35}, weight=100.0)
     spin_penalty = RewTerm(func=mdp.angular_velocity_penalty, weight=-0.5)
     action_rate = RewTerm(func=mdp.action_rate_l2, weight=-0.25)
     safety_penalty = RewTerm(
         func=mdp.action_conditioned_safety_penalty,
-        params={"safety_margin": 0.35, "horizon_s": 1.0, "num_samples": 5},
-        weight=-8.0,
+        params={"safety_margin": 0.25, "horizon_s": 0.8, "num_samples": 4},
+        weight=-2.5,
     )
     collision_penalty = RewTerm(
         func=mdp.is_terminated_term,
         params={"term_keys": ["collision", "impact", "root_height"]},
-        weight=-500.0,
+        weight=-120.0,
     )
-    speed_near_obstacle_penalty = None
-    alive = None
+    speed_near_obstacle_penalty = RewTerm(
+        func=mdp.excess_speed_near_obstacle_penalty,
+        params={"safety_margin": 0.40, "min_safe_speed": 0.40, "max_safe_speed": 2.0, "critical_clearance": 0.05},
+        weight=-3.0,
+    )
+    alive = RewTerm(func=mdp.is_alive, weight=-0.05)
 
 
 @configclass
@@ -310,12 +335,30 @@ class BarnTerminationsCfg(TerminationsCfg):
 
 
 @configclass
+class BarnActionsCfg(ActionsCfg):
+    """Acoes de navegacao com limites nominais do Clearpath Jackal no benchmark BARN."""
+
+    diff_drive = DifferentialDriveVelocityActionCfg(
+        asset_name="robot",
+        wheel_left_joint_name=".*left_wheel.*",
+        wheel_right_joint_name=".*right_wheel.*",
+        wheel_radius=0.098,
+        wheel_base=0.3755,
+        min_linear_velocity=0.10,
+        max_linear_velocity=2.0,
+        max_angular_velocity=2.0,
+        max_linear_acceleration=2.5,
+        max_angular_acceleration=8.0,
+    )
+
+
+@configclass
 class JackalBarnEnvCfg(ManagerBasedRLEnvCfg):
     """Ambiente de navegacao Clearpath Jackal no benchmark BARN (300 mundos)."""
 
     scene: BarnNavSceneCfg = BarnNavSceneCfg(num_envs=128, env_spacing=18.0)
     observations: BarnObservationsCfg = BarnObservationsCfg()
-    actions: ActionsCfg = ActionsCfg()
+    actions: BarnActionsCfg = BarnActionsCfg()
     events: BarnEventCfg = BarnEventCfg()
     rewards: BarnRewardsCfg = BarnRewardsCfg()
     terminations: BarnTerminationsCfg = BarnTerminationsCfg()

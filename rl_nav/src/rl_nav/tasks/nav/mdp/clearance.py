@@ -57,16 +57,19 @@ def compute_lidar_clearance_to_footprint(
     Retorna tensor shape (num_envs,) com a folga em metros. Valores <= 0 indicam penetracao
     ou contato com a carcaça fisica do robo. Raios sem retorno valido sao ignorados.
     """
-    ray_hits_w = sensor.data.ray_hits_w.torch
-    sensor_pos_w = sensor.data.pos_w.torch.unsqueeze(1)
+    ray_hits_w = sensor.data.ray_hits_w.torch if hasattr(sensor.data.ray_hits_w, "torch") else sensor.data.ray_hits_w
+    pos_w = sensor.data.pos_w.torch if hasattr(sensor.data.pos_w, "torch") else sensor.data.pos_w
+    sensor_pos_w = pos_w.unsqueeze(1)
     ray_range = torch.norm(ray_hits_w - sensor_pos_w, dim=-1)
     valid = ray_range < (sensor.cfg.max_distance - 0.05)
 
     num_envs, num_rays, _ = ray_hits_w.shape
-    robot_pos_w = robot.data.root_pos_w.torch[:, :3].unsqueeze(1)
+    r_pos = robot.data.root_pos_w.torch if hasattr(robot.data.root_pos_w, "torch") else robot.data.root_pos_w
+    robot_pos_w = r_pos[:, :3].unsqueeze(1)
     diff_w = ray_hits_w - robot_pos_w
 
-    robot_quat_w = robot.data.root_quat_w.torch.unsqueeze(1).expand(-1, num_rays, -1).contiguous()
+    r_quat = robot.data.root_quat_w.torch if hasattr(robot.data.root_quat_w, "torch") else robot.data.root_quat_w
+    robot_quat_w = r_quat.unsqueeze(1).expand(-1, num_rays, -1).contiguous()
     diff_b = math_utils.quat_apply_inverse(robot_quat_w.view(-1, 4), diff_w.view(-1, 3)).view(num_envs, num_rays, 3)
 
     x_b = diff_b[..., 0]
@@ -137,3 +140,48 @@ def compute_projected_footprint_clearance(
         clearances.append(min_clearance)
 
     return torch.stack(clearances, dim=-1)
+
+
+def compute_directional_clearances(
+    sensor: RayCaster,
+    robot: Articulation,
+    half_length: float = JACKAL_HALF_LENGTH_M,
+    half_width: float = JACKAL_HALF_WIDTH_M,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Calcula as folgas direcionais frontal e lateral do robo a partir do LiDAR.
+
+    Retorna tupla (d_ahead, d_side) com tensores de shape (num_envs,):
+    - d_ahead: distancia livre em metros diretamente a frente do parachoque frontal
+      no corredor de largura do veiculo. Retorna inf se desimpedido.
+    - d_side: menor folga em metros das paredes laterais ate as bordas esquerda e direita
+      do chassi. Retorna inf se desimpedido.
+    """
+    ray_hits_w = sensor.data.ray_hits_w.torch if hasattr(sensor.data.ray_hits_w, "torch") else sensor.data.ray_hits_w
+    pos_w = sensor.data.pos_w.torch if hasattr(sensor.data.pos_w, "torch") else sensor.data.pos_w
+    sensor_pos_w = pos_w.unsqueeze(1)
+    ray_range = torch.norm(ray_hits_w - sensor_pos_w, dim=-1)
+    valid = ray_range < (sensor.cfg.max_distance - 0.05)
+
+    num_envs, num_rays, _ = ray_hits_w.shape
+    r_pos = robot.data.root_pos_w.torch if hasattr(robot.data.root_pos_w, "torch") else robot.data.root_pos_w
+    robot_pos_w = r_pos[:, :3].unsqueeze(1)
+    diff_w = ray_hits_w - robot_pos_w
+
+    r_quat = robot.data.root_quat_w.torch if hasattr(robot.data.root_quat_w, "torch") else robot.data.root_quat_w
+    robot_quat_w = r_quat.unsqueeze(1).expand(-1, num_rays, -1).contiguous()
+    diff_b = math_utils.quat_apply_inverse(robot_quat_w.view(-1, 4), diff_w.view(-1, 3)).view(num_envs, num_rays, 3)
+
+    x_b = diff_b[..., 0]
+    y_b = diff_b[..., 1]
+
+    # Pontos a frente no corredor frontal do robo
+    is_ahead = valid & (x_b > half_length) & (torch.abs(y_b) <= half_width)
+    ahead_dist = torch.where(is_ahead, x_b - half_length, torch.full_like(x_b, float("inf")))
+    d_ahead, _ = torch.min(ahead_dist, dim=-1)
+
+    # Pontos nas laterais do chassi
+    is_side = valid & (torch.abs(x_b) <= (half_length + 0.05)) & (torch.abs(y_b) > half_width)
+    side_dist = torch.where(is_side, torch.abs(y_b) - half_width, torch.full_like(y_b, float("inf")))
+    d_side, _ = torch.min(side_dist, dim=-1)
+
+    return d_ahead, d_side

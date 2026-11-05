@@ -20,6 +20,7 @@ import rl_nav.tasks.nav.mdp as mdp
 from rl_nav.tasks.nav.mdp.actions import DifferentialDriveVelocityActionCfg, HLPPreferenceActionCfg
 
 from .barn_env_cfg import (
+    BarnActionsCfg,
     BarnMOPPOObservationsCfg,
     JackalBarnEnvCfg,
 )
@@ -33,7 +34,9 @@ class BarnHLPActionsCfg:
     preference = HLPPreferenceActionCfg(
         asset_name="robot",
         num_objectives=3,
-        temperature=0.5,
+        temperature=1.0,
+        min_safety_floor=0.40,
+        clearance_threshold=0.35,
     )
 
 
@@ -61,9 +64,9 @@ class JackalBarnHLPEnvCfg(JackalBarnEnvCfg):
     actions: BarnHLPActionsCfg = BarnHLPActionsCfg()
     rewards: BarnHLPRewardsCfg = BarnHLPRewardsCfg()
 
-    diff_drive_cfg: DifferentialDriveVelocityActionCfg = ActionsCfg().diff_drive
+    diff_drive_cfg: DifferentialDriveVelocityActionCfg = BarnActionsCfg().diff_drive
 
-    llp_checkpoint_path: str = "logs/rsl_rl/jackal_barn_moppo/2026-10-30_16-43-24/model_1999.pt"
+    llp_checkpoint_path: str = "logs/rsl_rl/jackal_barn_moppo/2026-11-05_18-21-29/model_3498.pt"
     macro_decimation: int = 5
-    hlp_collision_penalty: float = 1.0
+    hlp_collision_penalty: float = 2.0
     hlp_timeout_penalty: float = 2.0

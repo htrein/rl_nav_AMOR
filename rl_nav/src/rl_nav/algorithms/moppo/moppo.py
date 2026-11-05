@@ -30,6 +30,7 @@ from rsl_rl.utils.utils import resolve_class, resolve_obs_groups
 from tensordict import TensorDict
 
 from .rollout_storage import MOPPORolloutStorage
+from rl_nav.utils.morl_metrics import compute_ugpi_lcb
 
 
 class MOPPO(PPO):
@@ -43,6 +44,11 @@ class MOPPO(PPO):
         num_objectives: int = 3,
         objective_term_mapping: dict[int | str, list[str]] | None = None,
         env: VecEnv | None = None,
+        use_ugpi_lcb: bool = False,
+        ugpi_confidence: float = 0.95,
+        ugpi_lcb_type: str = "t_test",
+        ugpi_lambda: float = 1.0,
+        ugpi_ensemble_size: int = 4,
         **kwargs,
     ) -> None:
         ppo_params = inspect.signature(PPO.__init__).parameters
@@ -50,6 +56,11 @@ class MOPPO(PPO):
         super().__init__(actor, critic, storage, **ppo_kwargs)
         self.num_objectives = num_objectives
         self.env = env
+        self.use_ugpi_lcb = use_ugpi_lcb
+        self.ugpi_confidence = float(ugpi_confidence)
+        self.ugpi_lcb_type = ugpi_lcb_type
+        self.ugpi_lambda = float(ugpi_lambda)
+        self.ugpi_ensemble_size = int(ugpi_ensemble_size)
         self.objective_term_mapping = objective_term_mapping or {
             0: ["progress", "forward_vel", "target_reached", "alive"],
             1: [
@@ -177,7 +188,21 @@ class MOPPO(PPO):
             st.returns[step] = vector_advantage + st.values[step]
 
         # Escalarizacao analitica (Alegre et al., SIGGRAPH 2025, Eq. 4-5)
-        st.advantages = torch.sum(st.preferences * (st.returns - st.values), dim=-1, keepdim=True)
+        raw_advantages = st.returns - st.values
+        if self.use_ugpi_lcb:
+            # Penalizacao por incerteza epistemica unilateral (Alegre et al., JAAMAS 2026, Eq. 12 e Teorema 6)
+            # Reduz a superestimacao amostral da vantagem vetorial antes da projecao no simplex
+            adv_std = raw_advantages.std(dim=0, keepdim=True)
+            raw_advantages = compute_ugpi_lcb(
+                mean=raw_advantages,
+                std=adv_std.expand_as(raw_advantages),
+                ensemble_size=self.ugpi_ensemble_size,
+                confidence=self.ugpi_confidence,
+                lcb_type=self.ugpi_lcb_type,
+                lambda_coef=self.ugpi_lambda,
+            )
+
+        st.advantages = torch.sum(st.preferences * raw_advantages, dim=-1, keepdim=True)
 
         if not self.normalize_advantage_per_mini_batch:
             st.advantages = (st.advantages - st.advantages.mean()) / (st.advantages.std() + 1e-8)

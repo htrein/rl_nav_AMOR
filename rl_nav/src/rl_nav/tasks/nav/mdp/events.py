@@ -28,24 +28,33 @@ from rl_nav.tasks.nav.barn_loader import (
     resolve_barn_shape_indices,
 )
 
+from rl_nav.utils.morl_metrics import generate_corner_weights
+
 if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
 
 
 def sample_preference_vector(
     env: ManagerBasedRLEnv,
-    env_ids: torch.Tensor | slice,
+    env_ids: torch.Tensor | slice | None,
     alpha: tuple[float, ...] = (1.0, 1.0, 1.0),
+    sampling_mode: str = "dirichlet",
+    corner_weights: list[list[float]] | None = None,
 ) -> None:
-    """Amostra vetores de preferencia de Pareto w ~ Dir(alpha) para os ambientes indicados.
+    """Amostra vetores de preferencia de Pareto w in Delta^(K-1) para os ambientes indicados.
 
-    Garante amostragem uniforme sobre o simplex Delta^(K-1) quando alpha = (1.0, 1.0, 1.0),
-    condicionando a politica multiobjetivo pi(a | s, w) e o critico vetorial V(s, w).
+    Modos de amostragem suportados:
+    - 'dirichlet': Amostragem estocastica continua w ~ Dir(alpha) (Alegre et al., SIGGRAPH 2025).
+    - 'corner_weights': Amostragem uniforme sobre vertices e corner weights do simplex de Pareto
+      para maximizar a reducao da perda de utilidade (Alegre et al., JAAMAS 2026, Teorema 1).
+    - 'extreme_weights': Amostragem estrita apenas nos vertices puros canonicos (e_1, ..., e_K).
 
     Args:
         env: Instancia do ambiente ManagerBasedRLEnv.
         env_ids: Indices dos ambientes a serem reamostrados no reset. Se None, aplica a todos.
         alpha: Parametros de concentracao da distribuicao de Dirichlet (K dimensoes).
+        sampling_mode: Modo de amostragem ('dirichlet', 'corner_weights', 'extreme_weights').
+        corner_weights: Lista opcional de vetores de peso de suporte customizados.
     """
     if env_ids is None:
         env_ids = slice(None)
@@ -61,22 +70,42 @@ def sample_preference_vector(
         )
 
     if getattr(env, "fixed_preference_vector", None) is not None:
+        fixed_pref = env.fixed_preference_vector
         if isinstance(env_ids, slice):
-            env.preference_vector[:] = env.fixed_preference_vector
+            env.preference_vector[env_ids] = fixed_pref
         elif len(env_ids) > 0:
-            env.preference_vector[env_ids] = env.fixed_preference_vector
+            if fixed_pref.ndim == 2 and fixed_pref.shape[0] == env.num_envs:
+                env.preference_vector[env_ids] = fixed_pref[env_ids]
+            else:
+                env.preference_vector[env_ids] = fixed_pref
         return
 
-    alpha_tensor = torch.tensor(alpha, device=env.device, dtype=torch.float32)
-    dist = torch.distributions.dirichlet.Dirichlet(alpha_tensor)
+    n_samples = env.num_envs if isinstance(env_ids, slice) else len(env_ids)
+    if n_samples <= 0:
+        return
+
+    if sampling_mode == "corner_weights" or sampling_mode == "extreme_weights":
+        if corner_weights is not None:
+            pool = torch.tensor(corner_weights, device=env.device, dtype=torch.float32)
+        else:
+            include_midpoints = (sampling_mode == "corner_weights")
+            pool = generate_corner_weights(
+                num_objectives=num_objectives,
+                include_edge_midpoints=include_midpoints,
+                device=env.device,
+            )
+        sampled_indices = torch.randint(0, pool.shape[0], (n_samples,), device=env.device)
+        sampled_weights = pool[sampled_indices]
+    else:
+        # Modo padrao 'dirichlet'
+        alpha_tensor = torch.tensor(alpha, device=env.device, dtype=torch.float32)
+        dist = torch.distributions.dirichlet.Dirichlet(alpha_tensor)
+        sampled_weights = dist.sample((n_samples,))
 
     if isinstance(env_ids, slice):
-        n_samples = env.num_envs
-        env.preference_vector[:] = dist.sample((n_samples,))
+        env.preference_vector[:] = sampled_weights
     else:
-        n_samples = len(env_ids)
-        if n_samples > 0:
-            env.preference_vector[env_ids] = dist.sample((n_samples,))
+        env.preference_vector[env_ids] = sampled_weights
 
 
 def reset_barn_world(

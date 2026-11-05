@@ -248,6 +248,48 @@ def resolve_barn_shape_indices(
 _CACHED_DATASET: dict[tuple[str, str], BarnDatasetTensors] = {}
 
 
+def smooth_reference_path_elastic_band(
+    path_xy: np.ndarray,
+    cylinders_xy: np.ndarray,
+    clearance_radius_m: float = 0.52,
+    num_iters: int = 20,
+    k_internal: float = 0.35,
+    k_repel: float = 0.45,
+) -> np.ndarray:
+    """Suaviza a rota A* em grade via Elastic Bands (Quinlan & Khatib, IEEE ICRA 1993).
+
+    Elimina quinas em escada de 90 graus da grade 4-conectada e afasta os waypoints
+    da casca dos cilindros (raio do cilindro 0.075m + semidiagonal do Jackal 0.333m + margem),
+    mantendo os extremos de partida e chegada fixos. Nao altera o comprimento otimo L*
+    usado na metrica oficial S_BARN.
+    """
+    if len(path_xy) <= 2:
+        return path_xy
+    pts = path_xy.copy()
+    has_cyls = len(cylinders_xy) > 0
+
+    for _ in range(num_iters):
+        # Forca elastica interna de contracao (suavizacao Laplaciana)
+        midpoints = 0.5 * (pts[:-2] + pts[2:])
+        f_int = k_internal * (midpoints - pts[1:-1])
+
+        f_rep = np.zeros_like(f_int)
+        if has_cyls:
+            # Vetor de cada cilindro (M, 2) para cada waypoint interno (N-2, 2) -> (N-2, M, 2)
+            diff = pts[1:-1, None, :] - cylinders_xy[None, :, :]
+            dist = np.linalg.norm(diff, axis=-1)
+            mask = (dist < clearance_radius_m) & (dist > 1e-5)
+            if np.any(mask):
+                penetration = np.where(mask, clearance_radius_m - dist, 0.0)
+                unit_dir = diff / np.maximum(dist[..., None], 1e-5)
+                f_rep = k_repel * np.sum(penetration[..., None] * unit_dir, axis=1)
+
+        pts[1:-1] += f_int + f_rep
+        pts[1:-1, 0] = np.clip(pts[1:-1, 0], -1.75, 1.75)
+
+    return pts
+
+
 def load_barn_dataset_tensors(
     device: str | torch.device = "cpu",
     dataset_dir: str | None = None,
@@ -288,6 +330,7 @@ def load_barn_dataset_tensors(
         path_xy = reference_path_gazebo_xy(path_arr)
         path_xy[:, 0] += BARN_ORIGIN_SHIFT_X
         path_xy[:, 1] += BARN_ORIGIN_SHIFT_Y
+        path_xy = smooth_reference_path_elastic_band(path_xy, xy[:n_cyl])
         reference_paths.append(path_xy)
 
     max_points = max(len(p) for p in reference_paths)

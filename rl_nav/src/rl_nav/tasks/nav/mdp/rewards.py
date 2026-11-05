@@ -158,6 +158,38 @@ def speed_near_obstacle_penalty(
     return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
 
 
+def excess_speed_near_obstacle_penalty(
+    env: ManagerBasedRLEnv,
+    safety_margin: float = 0.40,
+    min_safe_speed: float = 0.40,
+    max_safe_speed: float = 2.0,
+    critical_clearance: float = 0.05,
+    sensor_cfg: SceneEntityCfg = SceneEntityCfg("lidar"),
+    robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+) -> torch.Tensor:
+    """Penalidade pela velocidade linear que excede a velocidade segura para a folga atual (ISO 3691-4).
+
+    Em passagens estreitas (folga <= critical_clearance), a velocidade segura e min_safe_speed.
+    Em espaco aberto (folga >= safety_margin), a velocidade segura e max_safe_speed.
+    Apenas a velocidade excedente (max(0, v - v_safe)) e penalizada, permitindo que o robo
+    atravesse corredores estreitos de forma estavel e segura sem congelar ou reverter.
+    """
+    from rl_nav.tasks.nav.mdp.clearance import compute_lidar_clearance_to_footprint
+
+    sensor: RayCaster = env.scene.sensors[sensor_cfg.name]
+    robot: Articulation = env.scene[robot_cfg.name]
+    min_clearance = compute_lidar_clearance_to_footprint(sensor, robot)
+
+    ratio = torch.clamp((min_clearance - critical_clearance) / max(safety_margin - critical_clearance, 1e-4), min=0.0, max=1.0)
+    v_safe = min_safe_speed + ratio * (max_safe_speed - min_safe_speed)
+
+    lin_vel_x = torch.clamp(robot.data.root_lin_vel_b.torch[:, 0], min=0.0)
+    excess_speed = torch.clamp(lin_vel_x - v_safe, min=0.0)
+
+    res = torch.square(excess_speed)
+    return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
+
+
 def _commanded_twist(env: ManagerBasedRLEnv) -> tuple[torch.Tensor, torch.Tensor] | None:
     """Le a velocidade (v, omega) efetivamente comandada pelo termo de acao diferencial."""
     action_manager = getattr(env, "action_manager", None)

@@ -23,21 +23,21 @@ from .rsl_rl_ppo_cfg import JackalBarnPPORunnerCfg
 class JackalBarnHLPPPORunnerCfg(JackalBarnPPORunnerCfg):
     """Configuracao do algoritmo PPO para treinamento da Politica de Alto Nivel (HLP)."""
 
-    num_steps_per_env = 24
-    max_iterations = 300
-    save_interval = 25
+    num_steps_per_env = 32
+    max_iterations = 1200
+    save_interval = 50
     experiment_name = "jackal_barn_hlp"
 
     obs_groups = {"actor": ["policy"], "critic": ["policy", "critic"]}
 
     actor = RslRlMLPModelCfg(
-        hidden_dims=[128, 64],
+        hidden_dims=[256, 128],
         activation="elu",
         obs_normalization=True,
         distribution_cfg=RslRlMLPModelCfg.GaussianDistributionCfg(init_std=0.8, std_type="log"),
     )
     critic = RslRlMLPModelCfg(
-        hidden_dims=[128, 64],
+        hidden_dims=[256, 128],
         activation="elu",
         obs_normalization=True,
     )
