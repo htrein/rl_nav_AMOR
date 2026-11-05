@@ -81,6 +81,12 @@ parser.add_argument(
     default="logs/pareto_sweep_barn",
     help="Diretorio para salvar relatorios CSV e JSON",
 )
+parser.add_argument(
+    "--compute_morl_metrics",
+    action="store_true",
+    default=True,
+    help="Calcula metricas formais de MORL (Expected Utility e Maximum Utility Loss)",
+)
 AppLauncher.add_app_launcher_args(parser)
 
 args_cli = parser.parse_args()
@@ -350,6 +356,20 @@ def main() -> None:
     best_by_success = max(all_summaries, key=lambda s: s["success_rate"])
     best_by_applr = min(all_summaries, key=lambda s: s["avg_applr_time_s"])
 
+    morl_metrics_dict = {}
+    if args_cli.compute_morl_metrics and len(all_summaries) > 0:
+        from rl_nav.utils.morl_metrics import expected_utility, maximum_utility_loss
+
+        # Vetor multiobjetivo BARN: [J0: Metrica Nav (S_BARN), J1: Seguranca (1 - Colisao), J2: Sucesso]
+        returns_t = torch.tensor(
+            [[s["avg_nav_metric"], 1.0 - s["collision_rate"], s["success_rate"]] for s in all_summaries],
+            dtype=torch.float32,
+        )
+        grid_t = torch.tensor([[s["w0"], s["w1"], s["w2"]] for s in all_summaries], dtype=torch.float32)
+        eu_val = expected_utility(returns_t, grid_t)
+        mul_val = maximum_utility_loss(returns_t, returns_t, grid_t)
+        morl_metrics_dict = {"expected_utility": eu_val, "maximum_utility_loss": mul_val}
+
     final_report = {
         "task": args_cli.task,
         "checkpoint": resume_path,
@@ -357,6 +377,7 @@ def main() -> None:
         "worlds": f"{world_start}..{world_end - 1}",
         "num_preferences": len(preferences),
         "total_trials": len(preferences) * len(trial_worlds),
+        "morl_metrics": morl_metrics_dict,
         "best_by_metric": best_by_metric,
         "best_by_success": best_by_success,
         "best_by_applr_time": best_by_applr,
@@ -368,6 +389,8 @@ def main() -> None:
 
     print("\n" + "=" * 80)
     print(f"[RESUMO DA VARREDURA PARETO BARN - {len(preferences)} PREFERENCIAS]")
+    if morl_metrics_dict:
+        print(f"Metricas MORL (Alegre et al., 2026): Expected Utility={morl_metrics_dict['expected_utility']:.4f} | MUL={morl_metrics_dict['maximum_utility_loss']:.4f}")
     print(f"Melhor por Metrica BARN: w=[{best_by_metric['w0']}, {best_by_metric['w1']}, {best_by_metric['w2']}] -> Metric={best_by_metric['avg_nav_metric']:.4f}, Succ={best_by_metric['success_rate']*100:.1f}%, APPLR={best_by_metric['avg_applr_time_s']:.2f}s")
     print(f"Melhor por Sucesso:     w=[{best_by_success['w0']}, {best_by_success['w1']}, {best_by_success['w2']}] -> Succ={best_by_success['success_rate']*100:.1f}%, Coll={best_by_success['collision_rate']*100:.1f}%, Metric={best_by_success['avg_nav_metric']:.4f}")
     print(f"Melhor por Tempo APPLR:  w=[{best_by_applr['w0']}, {best_by_applr['w1']}, {best_by_applr['w2']}] -> APPLR={best_by_applr['avg_applr_time_s']:.2f}s, Succ={best_by_applr['success_rate']*100:.1f}%")

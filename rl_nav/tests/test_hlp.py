@@ -117,10 +117,80 @@ def test_hlp_env_cfg_structure():
     cfg = JackalBarnHLPEnvCfg()
     assert cfg.actions.preference.num_objectives == 3
     assert cfg.macro_decimation == 5
-    assert cfg.hlp_collision_penalty == 1.0
+    assert cfg.hlp_collision_penalty == 2.0
     assert cfg.hlp_timeout_penalty == 2.0
     assert not hasattr(cfg, "hlp_step_penalty")
     assert hasattr(cfg.rewards, "reference_path_potential")
     assert not hasattr(cfg.rewards, "progress")
     assert cfg.diff_drive_cfg is not None
     assert cfg.diff_drive_cfg.wheel_left_joint_name == ".*left_wheel.*"
+
+
+def test_hlp_preference_action_sensory_safety_floor():
+    class DummyLidarData:
+        ray_hits_w = torch.zeros(2, 720, 3)
+        pos_w = torch.zeros(2, 3)
+
+    class DummyLidar:
+        data = DummyLidarData()
+        cfg = type("Cfg", (), {"max_distance": 4.0})()
+
+    class DummyRobotData:
+        root_pos_w = torch.zeros(2, 3)
+        root_quat_w = torch.tensor([[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0]])
+
+    class DummyRobot:
+        data = DummyRobotData()
+
+    class DummySensors:
+        lidar = DummyLidar()
+
+        def __contains__(self, key):
+            return key == "lidar"
+
+        def __getitem__(self, key):
+            return self.lidar
+
+    class DummyScene:
+        sensors = DummySensors()
+
+        def __getitem__(self, key):
+            return DummyRobot()
+
+    class DummyEnv:
+        num_envs = 2
+        device = "cpu"
+        preference_vector = None
+        fixed_preference_vector = None
+        scene = DummyScene()
+
+    cfg = HLPPreferenceActionCfg(
+        asset_name="robot",
+        num_objectives=3,
+        temperature=1.0,
+        min_safety_floor=0.40,
+        clearance_threshold=0.35,
+        ema_alpha=1.0,
+    )
+    env = DummyEnv()
+    term = HLPPreferenceAction(cfg, env)
+
+    # Caso 1: Lidar com folga grande (dist = 2.0 m):
+    # Simula raios atingindo pontos a 2 metros
+    DummyLidarData.ray_hits_w = torch.ones(2, 720, 3) * 2.0
+    DummyLidarData.pos_w = torch.zeros(2, 3)
+    # Logits com preferencia total em suavidade [0, 0, 10.0]
+    logits = torch.tensor([[0.0, 0.0, 10.0], [0.0, 0.0, 10.0]])
+    term.process_actions(logits)
+    w_large = term.processed_actions
+    assert w_large[0, 2] > 0.99  # w_suav dominante quando a folga e grande
+
+    # Caso 2: Lidar com folga critica (< 0.15 m):
+    # Simula raios colados no robo a 0.28m (raio do footprint = 0.23m => folga = 0.05m)
+    DummyLidarData.ray_hits_w = torch.zeros(2, 720, 3)
+    DummyLidarData.ray_hits_w[:, :, 0] = 0.28
+    term.process_actions(logits)
+    w_crit = term.processed_actions
+    # w_seg (indice 1) deve ter sido elevado para pelo menos min_safety_floor (0.40)
+    assert w_crit[0, 1] >= 0.40 - 1e-4
+    assert torch.allclose(w_crit.sum(dim=-1), torch.ones(2), atol=1e-5)

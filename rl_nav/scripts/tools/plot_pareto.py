@@ -42,6 +42,7 @@ parser.add_argument("--grid_step", type=float, default=0.2, help="Passo de discr
 parser.add_argument("--max_steps_per_pref", type=int, default=650, help="Passos maximos por preferencia antes de timeout")
 parser.add_argument("--gamma", type=float, default=0.99, help="Fator de desconto de Bellman para retornos acumulados")
 parser.add_argument("--output_dir", type=str, default="docs/media/pareto", help="Diretorio para salvar graficos e dados")
+parser.add_argument("--compute_morl_metrics", action="store_true", default=True, help="Calcula metricas formais de MORL (Expected Utility e Maximum Utility Loss)")
 AppLauncher.add_app_launcher_args(parser)
 
 args_cli = parser.parse_args()
@@ -301,7 +302,30 @@ def main():
             "episodes": len(pref_collected_bellman),
         })
 
-    # 4. Salva dados brutos completos
+    # 4. Metricas Formais de MORL (Alegre et al., JAAMAS 2026, Secao 5)
+    if args_cli.compute_morl_metrics and len(pref_summary_records) > 0:
+        from rl_nav.utils.morl_metrics import expected_utility, maximum_utility_loss
+
+        returns_tensor = torch.tensor([[r["J0_bellman"], r["J1_bellman"], r["J2_bellman"]] for r in pref_summary_records], dtype=torch.float32)
+        grid_tensor = torch.tensor(preference_grid, dtype=torch.float32)
+        eu_val = expected_utility(returns_tensor, grid_tensor)
+        mul_val = maximum_utility_loss(returns_tensor, returns_tensor, grid_tensor)
+
+        print("----------------------------------------------------------------------")
+        print(f"[MORL METRICS (Alegre et al., 2026)]")
+        print(f"  -> Expected Utility (EU):         {eu_val:.4f}")
+        print(f"  -> Maximum Utility Loss (MUL):    {mul_val:.4f}")
+        print("----------------------------------------------------------------------")
+
+        metrics_summary = {
+            "expected_utility": eu_val,
+            "maximum_utility_loss": mul_val,
+            "num_preferences_evaluated": len(pref_summary_records),
+        }
+        with open(os.path.join(args_cli.output_dir, "morl_metrics_summary.json"), "w") as f:
+            json.dump(metrics_summary, f, indent=2)
+
+    # 5. Salva dados brutos completos
     csv_path = os.path.join(args_cli.output_dir, "pareto_results.csv")
     json_path = os.path.join(args_cli.output_dir, "pareto_results.json")
 

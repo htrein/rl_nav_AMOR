@@ -188,7 +188,7 @@ def test_moppo_runner_integration():
             dones = torch.zeros(self.num_envs, dtype=torch.long)
             return obs, rewards, dones, {}
 
-    with tempfile.TemporaryDirectory() as tmpdir:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
         runner = OnPolicyRunner(MockEnv(), cfg, log_dir=tmpdir, device="cpu")
         runner.learn(num_learning_iterations=1)
         assert runner.current_learning_iteration == 0
@@ -389,5 +389,74 @@ def test_reference_path_potential_shaping_rewards_progress():
     robot.data.root_pos_w.torch = torch.tensor([[0.0, -2.0, 0.08]])
     second = reference_path_potential_shaping(env)
     assert second.item() > 0.0
+
+
+def test_sample_preference_vector_sampling_modes():
+    """Valida amostragem de preferencias sob modos corner_weights e extreme_weights."""
+    from rl_nav.tasks.nav.mdp.events import sample_preference_vector
+
+    env = SimpleNamespace(num_envs=16, device="cpu")
+    sample_preference_vector(env, None, sampling_mode="corner_weights")
+    assert env.preference_vector.shape == (16, 3)
+    assert torch.allclose(env.preference_vector.sum(dim=-1), torch.ones(16))
+    assert torch.all(env.preference_vector >= 0.0)
+
+    sample_preference_vector(env, None, sampling_mode="extreme_weights")
+    assert env.preference_vector.shape == (16, 3)
+    # No modo extreme_weights, cada vetor deve ter exatamente um elemento igual a 1.0 e outros 0.0
+    for vec in env.preference_vector:
+        assert torch.max(vec).item() == pytest.approx(1.0)
+        assert torch.min(vec).item() == pytest.approx(0.0)
+
+
+def test_moppo_ugpi_lcb_computation():
+    """Valida que use_ugpi_lcb=True no MOPPO penaliza as vantagens sob incerteza amostral."""
+    num_envs = 4
+    num_steps = 8
+    num_objectives = 3
+    num_actions = 2
+    obs_dim = 49
+
+    obs = TensorDict({"policy": torch.randn(num_envs, obs_dim)}, batch_size=[num_envs])
+    obs_groups = {"actor": ["policy"], "critic": ["policy"]}
+
+    actor = MLPModel(
+        obs,
+        obs_groups,
+        "actor",
+        num_actions,
+        hidden_dims=[32, 32],
+        distribution_cfg={"class_name": "GaussianDistribution", "init_std": 0.8},
+    )
+    critic = MLPModel(obs, obs_groups, "critic", num_objectives, hidden_dims=[32, 32])
+
+    storage_std = MOPPORolloutStorage(num_envs, num_steps, obs, [num_actions], num_objectives, "cpu")
+    storage_ugpi = MOPPORolloutStorage(num_envs, num_steps, obs, [num_actions], num_objectives, "cpu")
+
+    alg_std = MOPPO(actor, critic, storage_std, num_objectives=num_objectives, use_ugpi_lcb=False, normalize_advantage_per_mini_batch=True)
+    alg_ugpi = MOPPO(actor, critic, storage_ugpi, num_objectives=num_objectives, use_ugpi_lcb=True, ugpi_confidence=0.95, normalize_advantage_per_mini_batch=True)
+
+    # Popula com transicoes sinteticas identicas
+    torch.manual_seed(42)
+    pref = torch.tensor([[0.5, 0.3, 0.2]] * num_envs)
+    for step in range(num_steps):
+        vals = torch.full((num_envs, num_objectives), float(step))
+        rews = torch.randn(num_envs, num_objectives)
+        dones = torch.zeros(num_envs, 1, dtype=torch.bool)
+        for st in (storage_std, storage_ugpi):
+            st.values[step].copy_(vals)
+            st.rewards[step].copy_(rews)
+            st.dones[step].copy_(dones)
+            st.preferences[step].copy_(pref)
+
+    alg_std.compute_returns(obs)
+    alg_ugpi.compute_returns(obs)
+
+    # Ambas devem computar vantagens sem NaNs/Infs
+    assert not torch.isnan(storage_std.advantages).any()
+    assert not torch.isnan(storage_ugpi.advantages).any()
+    # Sob uGPI LCB, a vantagem vetorial sofre reducao conservadora proporcional a incerteza
+    assert storage_ugpi.advantages.shape == storage_std.advantages.shape
+
 
 

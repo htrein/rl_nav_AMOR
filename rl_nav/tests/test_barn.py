@@ -138,3 +138,143 @@ def test_applr_metrics_and_splits():
     assert compute_applr_traversal_time(False, actual_time_s=15.0) == 70.0
     assert compute_applr_traversal_time(False, actual_time_s=50.0) == 70.0
 
+
+def test_differential_drive_velocity_action_mapping():
+    """Valida o mapeamento de acoes e cinematica inversa de acionamento diferencial."""
+    from rl_nav.tasks.nav.mdp.actions import (
+        DifferentialDriveVelocityAction,
+        DifferentialDriveVelocityActionCfg,
+    )
+
+    cfg = DifferentialDriveVelocityActionCfg(
+        asset_name="robot",
+        wheel_left_joint_name=".*left_wheel.*",
+        wheel_right_joint_name=".*right_wheel.*",
+        wheel_radius=0.098,
+        wheel_base=0.3755,
+        min_linear_velocity=-0.1,
+        max_linear_velocity=0.75,
+        max_angular_velocity=1.8,
+    )
+    env = MagicMock()
+    env.num_envs = 2
+    env.device = "cpu"
+
+    action_term = DifferentialDriveVelocityAction.__new__(DifferentialDriveVelocityAction)
+    action_term.cfg = cfg
+    action_term._env = env
+    action_term.v_min = cfg.min_linear_velocity
+    action_term.v_max = cfg.max_linear_velocity
+    action_term.w_max = cfg.max_angular_velocity
+    action_term.R = cfg.wheel_radius
+    action_term.L = cfg.wheel_base
+    action_term.num_left_wheels = 2
+    action_term.num_right_wheels = 2
+    action_term._raw_actions = torch.zeros((2, 2), dtype=torch.float32)
+    action_term._processed_actions = torch.zeros((2, 2), dtype=torch.float32)
+    action_term._wheel_vel_targets = torch.zeros((2, 4), dtype=torch.float32)
+
+    # Acao maxima [1.0, 0.0] -> v = 0.75, w = 0.0
+    actions = torch.tensor([[1.0, 0.0], [-1.0, 0.5]], dtype=torch.float32)
+    action_term.process_actions(actions)
+
+    assert torch.isclose(action_term.processed_actions[0, 0], torch.tensor(0.75))
+    assert torch.isclose(action_term.processed_actions[0, 1], torch.tensor(0.0))
+    # Acao [-1.0, 0.5] -> v = -0.1, w = 0.9
+    assert torch.isclose(action_term.processed_actions[1, 0], torch.tensor(-0.1))
+    assert torch.isclose(action_term.processed_actions[1, 1], torch.tensor(0.9))
+
+
+def test_lidar_distances_capping_and_step():
+    """Valida o truncamento de alcance (max_range) e subamostragem por step em lidar_distances."""
+    from rl_nav.tasks.nav.mdp.observations import lidar_distances
+
+    env = MagicMock()
+    sensor = MagicMock()
+    sensor.cfg.max_distance = 4.0
+    # Simula 2 robos com 720 raios a distancia uniforme 3.0m da origem
+    angles = torch.linspace(-torch.pi * 0.75, torch.pi * 0.75, 720)
+    ray_hits = torch.stack([3.0 * torch.cos(angles), 3.0 * torch.sin(angles), torch.zeros(720)], dim=-1)
+    sensor.data.ray_hits_w = ray_hits.unsqueeze(0).expand(2, -1, -1)
+    sensor.data.pos_w = torch.zeros((2, 3))
+    env.scene.sensors = {"lidar": sensor}
+
+    obs_uncapped = lidar_distances(env, normalize=True)
+    obs_capped = lidar_distances(env, max_range=2.0, normalize=True)
+
+    assert obs_uncapped.shape == (2, 720)
+    assert obs_capped.shape == (2, 720)
+    # Sem cap: 3.0m / 4.0m = 0.75
+    assert torch.allclose(obs_uncapped, torch.full((2, 720), 0.75))
+    # Com cap de 2.0m: clamped em 2.0m -> 2.0m / 2.0m = 1.0
+    assert torch.allclose(obs_capped, torch.full((2, 720), 1.0))
+
+
+def test_directional_clearances_180_rays():
+    """Valida calculo de folga direcional frontal e lateral com resolucao de 180 raios."""
+    from rl_nav.tasks.nav.mdp.clearance import compute_directional_clearances
+
+    sensor = MagicMock()
+    sensor.cfg.max_distance = 4.0
+    robot = MagicMock()
+
+    # Robo na origem virado para +X (quat identidade: x=0, y=0, z=0, w=1)
+    robot.data.root_pos_w = torch.zeros((1, 3))
+    robot.data.root_quat_w = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
+
+    # 180 raios uniformemente espacados em [-pi, pi]
+    angles = torch.linspace(-torch.pi, torch.pi, 180)
+    hits = torch.zeros((1, 180, 3))
+    hits[0, :, 0] = 3.99 * torch.cos(angles)
+    hits[0, :, 1] = 3.99 * torch.sin(angles)
+
+    idx_front = int(torch.argmin(torch.abs(angles)))
+    hits[0, idx_front] = torch.tensor([0.50, 0.0, 0.0])
+
+    idx_side = int(torch.argmin(torch.abs(angles - (torch.pi / 2.0))))
+    hits[0, idx_side] = torch.tensor([0.0, 0.35, 0.0])
+
+    sensor.data.ray_hits_w = hits
+    sensor.data.pos_w = torch.zeros((1, 3))
+
+    d_ahead, d_side = compute_directional_clearances(sensor, robot)
+
+    assert torch.isclose(d_ahead[0], torch.tensor(0.50 - 0.254), atol=1e-3)
+    assert torch.isclose(d_side[0], torch.tensor(0.35 - 0.215), atol=1e-3)
+
+
+def test_barn_scene_lidar_resolution():
+    """Valida configuracao oficial do LiDAR BARN/APPLR: 270 graus de FOV e 720 raios."""
+    from rl_nav.tasks.nav.config.jackal.barn_env_cfg import BarnNavSceneCfg
+
+    scene_cfg = BarnNavSceneCfg()
+    assert scene_cfg.lidar.pattern_cfg.horizontal_fov_range == (-135.0, 135.0)
+    rays, origins = scene_cfg.lidar.pattern_cfg.func(scene_cfg.lidar.pattern_cfg, device="cpu")
+    assert rays.shape == (720, 3)
+
+
+def test_smooth_reference_path_elastic_band():
+    """Valida que a suavizacao por Elastic Bands preserva extremos e afasta waypoints de cilindros proximos."""
+    from rl_nav.tasks.nav.barn_loader import smooth_reference_path_elastic_band
+
+    path_xy = np.array([
+        [0.0, -3.5],
+        [-0.22, 2.50],
+        [-0.68, 2.92],
+        [0.0, 6.50],
+    ], dtype=np.float64)
+    cylinders_xy = np.array([[-0.68, 2.58]], dtype=np.float32)
+
+    smoothed = smooth_reference_path_elastic_band(path_xy, cylinders_xy, clearance_radius_m=0.52, num_iters=20)
+    assert smoothed.shape == path_xy.shape
+    assert np.allclose(smoothed[0], path_xy[0])
+    assert np.allclose(smoothed[-1], path_xy[-1])
+    # O waypoint que estava em (-0.68, 2.92) colado ao cilindro (-0.68, 2.58) deve ser afastado para a direita (x > -0.50)
+    dist_before = np.linalg.norm(path_xy[2] - cylinders_xy[0])
+    dist_after = np.linalg.norm(smoothed[2] - cylinders_xy[0])
+    assert dist_after > dist_before
+    assert smoothed[2, 0] > -0.50
+
+
+
+

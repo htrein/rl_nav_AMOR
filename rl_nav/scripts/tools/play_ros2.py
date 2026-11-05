@@ -55,6 +55,7 @@ parser.add_argument(
     help="Alterna ciclicamente entre [1,0,0], [0,1,0] e [0,0,1] a cada N segundos (0 desativa).",
 )
 AppLauncher.add_app_launcher_args(parser)
+parser.set_defaults(visualizer="kit")
 
 args_cli = parser.parse_args()
 app_launcher = AppLauncher(args_cli)
