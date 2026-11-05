@@ -99,6 +99,7 @@ Tarefas disponíveis:
 * `RLNav-Jackal-MOPPO-v0`: Navegação multiobjetivo com MOPPO (Clearpath Jackal).
 * `RLNav-Jackal-BARN-v0`: Navegação mono-objetivo com PPO nos 300 mundos procedurais do benchmark BARN (Clearpath Jackal, escala $1.0\times$).
 * `RLNav-Jackal-BARN-MOPPO-v0`: Navegação multiobjetivo com MOPPO nos 300 mundos procedurais do benchmark BARN (Clearpath Jackal, escala $1.0\times$).
+* `RLNav-Jackal-BARN-HLP-v0`: Navegação hierárquica (HLP AMOR + APPLR) com adaptação dinâmica de preferências de Pareto $w_t \in \Delta^2$ sobre a política de baixo nível (LLP).
 
 ### 2. Treinamento da Política Multiobjetivo (MOPPO / AMOR-Nav)
 Treinamento nativo com o solucionador MOPPO integrado ao `rsl_rl`:
@@ -157,13 +158,39 @@ uv run tensorboard --logdir logs/rsl_rl/husky_nav
 ```
 
 ### 7. Treinamento e Avaliação no Benchmark BARN (300 Mundos em GPU)
-Treinamento multiobjetivo MOPPO amostrando os 300 mundos do BARN:
+Treinamento da política hierárquica (HLP) adaptando preferências de Pareto:
 ```bash
-uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128
+uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 250
 ```
-Avaliação paralelizada em lote nos 300 mundos com cálculo da métrica oficial $S_{\text{BARN}}$ (exporta `barn_trials.csv` e `barn_summary.json`):
+Avaliação oficial nos 50 mundos de teste confinados (250..299):
 ```bash
-uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-MOPPO-v0 --checkpoint latest --num_envs 30
+uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint latest --split test --num_envs 50
+```
+Avaliação consolidada nos 300 mundos do benchmark:
+```bash
+uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint latest --split all --num_envs 50
+```
+
+#### Comparativo Oficial no Benchmark BARN (Mundos de Teste 250..299 e Treino)
+
+| Método | Tipo | Sucesso (Treino) | Tempo Travessia (Treino) | Tempo Sucesso (Treino) | Sucesso (Teste Confinado) | Tempo Travessia (Teste) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **DWA (Clássico)** | Baseline Estática | - | - | - | 22.0% | 61.4s |
+| **EBand (Clássico)** | Baseline Estática | - | - | - | 24.0% | 60.1s |
+| **TEB (Clássico)** | Baseline Estática | - | - | - | 28.0% | 58.2s |
+| **APPLR (Xiao et al., ICRA 2021)** | Híbrido (RL + DWA) | - | 42.1s (média) | - | 68.0% | 42.1s |
+| **AMOR-Nav Hierárquico (Nosso)** | **RL Puro (Física Realista)** | **66.0%** (0% timeout) | **29.52s** | **8.49s** | **22.0%** (0% timeout) | **57.69s** |
+
+### 8. Visualização 3D e Diagnóstico via ROS 2 Bag no BARN
+```bash
+# Visualizacao 3D interativa em tempo real (Mundo 200):
+uv run python scripts/tools/play_barn.py --world 200
+
+# Gravacao de ROS 2 Bag multi-episodio com telemetria completa (costmap, odom, cmd_vel, local_goal, hlp_preference, clearance):
+uv run python scripts/tools/play_barn.py --world 200 --record-bag bags/barn_world_200_final --max-episodes 5 --pose-jitter
+
+# Analise diagnostica automatica e geracao de graficos (PNG) do bag:
+/usr/bin/python3 scripts/tools/analyze_barn_bag.py bags/barn_world_200_final --world 200 --plot-out logs/barn_world_200_final_diagnostics.png
 ```
 
 ---
@@ -177,3 +204,4 @@ uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-MOPPO-v0 --che
 | **Ações Cinemáticas** | `rl_nav/src/rl_nav/tasks/nav/config/husky/env_cfg.py` (`ActionsCfg`) | Mapeamento unicycle para as quatro rodas skid-steer |
 | **Parâmetros do Robô** | `rl_nav/src/rl_nav/tasks/nav/config/husky/husky_cfg.py` (`HUSKY_CFG`) | Relação de juntas, limites e arquivo USD |
 | **Hiperparâmetros do PPO** | `rl_nav/src/rl_nav/tasks/nav/config/husky/agents/rsl_rl_ppo_cfg.py` | Taxa de aprendizado, épocas e arquitetura neural |
+| **Utilitários e Métricas MORL** | `rl_nav/src/rl_nav/utils/morl_metrics.py` | Métricas formais (EU, MUL) e ablação uGPI LCB / Corner Weights |

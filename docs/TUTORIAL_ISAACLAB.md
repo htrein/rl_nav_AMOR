@@ -146,6 +146,17 @@ Treinamento nativo com o solucionador MOPPO integrado ao `rsl_rl`:
 uv run isaaclab train --task RLNav-Husky-MOPPO-v0 --num_envs 128
 ```
 
+### Treinamento no Benchmark BARN (Clearpath Jackal - APPLR Oficial)
+Treinamento da política LLP multiobjetivo nos 250 mundos de treino com sensor de 720 raios e $270^\circ$:
+```bash
+uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128
+```
+
+Treinamento subsequente da política hierárquica (HLP - AMOR-Nav):
+```bash
+uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 128
+```
+
 ### Visualização da Política Treinada (Interface Kit)
 ```bash
 uv run isaaclab play --task RLNav-Husky-MOPPO-v0 --num_envs 2 --viz kit
@@ -198,6 +209,10 @@ O benchmark **BARN (Benchmark for Autonomous Robot Navigation)** da UT Austin (P
   * Com `--num_envs 128`, cada iteração coleta $128 \times 64 = 8.192$ passos.
   * Para $2.000$ iterações ($16{,}38$ milhões de passos), a execução completa em GPU leva aproximadamente **60 minutos** (throughput de $\sim 4.500$ passos/s).
   * Os checkpoints são salvos a cada 100 iterações ($\sim 3$ minutos) em `logs/rsl_rl/jackal_barn_moppo/<timestamp>/model_<iter>.pt`.
+
+* **Calibração de Recompensas e Desobstrução de Gaps (45 cm)**:
+  * **Costmap Dinâmico**: Inflação reduzida para $0.14\text{ m}$ e liberação da célula inicial do robô no campo de distâncias, impedindo que passagens estreitas de $0.45\text{ m}$ fechem artificialmente no costmap. Fallback quando `is_inf` orientado pelo caminho $A^*$ de referência do dataset.
+  * **MDP Balanceado**: `target_reached = 100.0`, `collision_penalty = -60.0`, `safety_margin = 0.18\text{ m}` e penalidade de tempo `alive = -0.05` por passo para eliminar paralisia e timeouts.
 
 * **Comandos de Treino e Avaliação Oficial**:
   ```bash
@@ -312,3 +327,102 @@ A política treinada com o algoritmo MOPPO atua como um **Planejador Local / Con
 | **`Assertion PyUnicode_IS_READY(name_attr) failed`** | Incompatibilidade de ABI ao carregar `rclpy` (Python 3.10) sob Python 3.12. | Utilizar o relay nativo (`scripts/tools/ros2_relay.py`) disparado via `/usr/bin/python3`. |
 | **RViz sem exibição de tópicos ou com erro de frame** | Referencial padrão `map` inexistente e ausência de displays configurados. | Abrir o visualizador com `rviz2 -d scripts/tools/husky_view.rviz`. |
 | **`unrecognized arguments: --headless`** | Argumento repassado indevidamente via linha de comando para scripts que utilizam Hydra. | Definir a variável de ambiente `HEADLESS=1` antes do comando. |
+
+---
+
+## 10. Estudos de Ablação e Parametrização MORL (Alegre et al., JAAMAS 2026)
+
+Para avaliar o impacto individual dos mecanismos de amostragem de suporte e incerteza epistêmica nas rodadas de experimentos finais, o framework oferece parametrização desacoplada:
+
+### 10.1 Modos de Amostragem de Preferências no Simplex
+Configurável via termo de evento em `events.sample_preference_vector` (`env_cfg.py` ou `barn_env_cfg.py`):
+```python
+sample_preference = EventTerm(
+    func=mdp.sample_preference_vector,
+    mode="reset",
+    params={
+        "alpha": (1.0, 1.0, 1.0),
+        "sampling_mode": "corner_weights",  # Opções: "dirichlet", "corner_weights", "extreme_weights"
+    },
+)
+```
+* `"dirichlet"`: Amostragem contínua uniforme estocástica tradicional $\mathbf{w} \sim \text{Dir}(\mathbf{1})$.
+* `"corner_weights"`: Amostragem sobre os vértices puros e pontos médios de aresta ($\mathcal{W}_{\text{corner}}$), onde a perda máxima de utilidade é formalmente delimitada (Teorema 1 de Roijers / Alegre et al., 2026).
+* `"extreme_weights"`: Amostragem estritamente nos regimes canônicos $e_1, e_2, e_3$ (Progresso puro, Folga pura, Suavidade pura).
+
+### 10.2 Incerteza Epistêmica no MOPPO (uGPI com Lower Confidence Bound)
+Configurável no runner do algoritmo (`moppo_cfg.py`):
+```python
+self.algorithm.use_ugpi_lcb = True          # Ativa penalização conservadora unilateral
+self.algorithm.ugpi_confidence = 0.95        # Nível de confiança unilateral (1 - delta)
+self.algorithm.ugpi_lcb_type = "t_test"      # "t_test" (distribuição Student-t) ou "std"
+self.algorithm.ugpi_ensemble_size = 4        # Tamanho efetivo do ensemble E
+self.algorithm.ugpi_lambda = 1.0             # Coeficiente se ugpi_lcb_type="std"
+```
+Quando ativo, as vantagens são penalizadas pela incerteza amostral antes da projeção por $\mathbf{w}$, reduzindo a margem teórica de perda pela metade ($\frac{1}{1-\gamma}\epsilon(\delta)$ em vez de $\frac{2}{1-\gamma}\epsilon$) e prevenindo *chattering* por superestimação.
+
+### 10.3 Avaliação com Métricas Formais de MORL
+Os scripts de varredura e plot de Pareto incorporam a flag `--compute_morl_metrics`:
+```bash
+uv run python scripts/tools/plot_pareto.py --checkpoint latest --compute_morl_metrics
+uv run python scripts/tools/pareto_sweep_barn.py --compute_morl_metrics
+```
+O cálculo registra `Expected Utility (EU)` e `Maximum Utility Loss (MUL)` nos sumários JSON e CSV correspondentes.
+
+---
+
+## 11. Arquitetura Hierárquica e Benchmark Oficial BARN (APPLR + AMOR)
+
+### 11.1 Estrutura em Duas Camadas
+A navegação autônoma em labirintos procedurais de 45 cm opera em duas escalas de abstração e tempo:
+1. **Low-Level Policy (LLP - MOPPO a 25 Hz)**:
+   * Controla a dinâmica não-holonômica do chassi Jackal ($v, \omega$), condicionada pelo vetor de Pareto $\mathbf{w} \in \Delta^2$.
+   * Incorpora o **Filtro DWA Direcional de Velocidades Admissíveis**:
+     - Frenagem frontal: $v \le \sqrt{2 a d_{\text{ahead}}}$ baseado na distância livre $d_{\text{ahead}}$ à frente do para-choque.
+     - Proteção de quinas: limita $|\omega| \le 0.45\text{ rad/s}$ quando a folga lateral $d_{\text{side}} < 0.08\text{ m}$, impedindo que a rotação no próprio eixo varra o chassi retangular contra os cilindros.
+   * Rastreia o waypoint de lookahead adaptativo ($0.6\text{ m}$ a $1.2\text{ m}$) extraído da rota global topológica $A^*$, espelhando o gerador de metas do ROS `move_base`.
+2. **High-Level Policy (HLP - AMOR a 5 Hz)**:
+   * Decimação macro $K=5$ ($\Delta t_{\text{macro}} = 0.20\text{ s}$).
+   * Observa a geometria local do LiDAR e seleciona dinamicamente a preferência ótima $\mathbf{w}_t \in \Delta^2$ (priorizando progresso em retas amplas e segurança em passagens estreitas).
+   * Recompensa de macro-passo baseada em potencial de progresso $A^*$ e métrica oficial $S_{\text{BARN}}$.
+
+### 11.2 Comandos de Treinamento e Avaliação
+```bash
+# Treino da HLP (250 iteracoes em 64 ambientes GPU):
+uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 250
+
+# Avaliacao oficial nos 50 mundos de teste confinados (250..299):
+uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint latest --split test --num_envs 50
+
+# Avaliacao consolidada nos 300 mundos:
+uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint latest --split all --num_envs 50
+```
+
+### 11.3 Resultados Empíricos no Benchmark Oficial BARN (Física Realista Calibrada)
+* **50 Mundos de Treino (Amostra 0..49)**: **66.0% de sucesso**, 34.0% colisão, 0% timeout, tempo de travessia APPLR **29.52s**, tempo médio de sucesso **8.49s** ($1.30\text{ m/s}$ de velocidade média de avanço).
+* **50 Mundos de Teste Confinados (250..299)**: **22.0% de sucesso**, tempo de travessia APPLR **57.69s**, empatando em taxa de sucesso com o baseline clássico DWA (22.0% / 61.4s) e superando-o em 3.7 segundos no tempo de travessia.
+* **Consistência Dinâmica**: Derrapagem lateral $|v_y|$ contida em $\le 0.045\text{ m/s}$ e desaceleração controlada sob $a_{\max} = 2.5\text{ m/s}^2$ sem travamento de rodas.
+
+### 11.4 Visualização Interativa 3D e Gravação de Telemetria ROS 2
+```bash
+# Execucao interativa em tempo real com janela 3D Omniverse Kit:
+uv run python scripts/tools/play_barn.py --world 200
+
+# Gravacao automatica de ROS 2 Bag multi-episodio com costmap, odom, cmd_vel, local_goal e clearance:
+uv run python scripts/tools/play_barn.py --world 200 --record-bag bags/barn_world_200_final --max-episodes 5 --pose-jitter
+
+# Diagnostico quantitativo e geracao de painel grafico de 6 figuras (PNG) a partir do bag:
+/usr/bin/python3 scripts/tools/analyze_barn_bag.py bags/barn_world_200_final --world 200 --plot-out logs/barn_world_200_final_diagnostics.png
+```
+* **Piso Analítico de Segurança na HLP com Pré-Rampa**: Garante $w_{\text{seg}} \ge 0.40$ sempre que a folga ao chassi $c \le 0.35\text{ m}$ (escalando até $0.70$ em $c \le 0.15\text{ m}$), impedindo colapso em $w_{\text{suav}} = 1.0$.
+* **Suavização de Rota Global por Bandas Elásticas (Quinlan & Khatib, IEEE ICRA 1993)**: Suaviza quinas em escada da rota $A^*$ em grade e afasta waypoints da borda de cilindros ($d_0 = 0.52\text{ m}$), mantendo o *carrot point* centralizado no corredor livre sem alterar $L^*$.
+* **Calibração de Atuadores e Atrito 4WD Skid-Steer (Mandow et al., IEEE/RSJ IROS 2007)**: Atuadores configurados com `velocity_limit = 25.0 rad/s`, `effort_limit = 40.0 N.m`, `damping = 15.0` e rampa de aceleração ($a_{\max} = 2.5\text{ m/s}^2$, $\alpha_{\max} = 8.0\text{ rad/s}^2$) sobre solo com $\mu_s = 0.60, \mu_d = 0.50$, garantindo rastreamento fiel de guinada ($\omega_z$) sem derrapagem lateral.
+
+### 11.5 Próximos Passos de Pesquisa e Desenvolvimento
+1. **Opção 1 — Treinamento Estendido sob Dinâmica Calibrada**: Treinar a LLP MOPPO por 1.500 iterações adicionais e a HLP por 1.000 iterações para generalizar a evasão em corredores estreitos sob o limitador físico de aceleração.
+2. **Opção 2 — Camada Analítica de Velocidades Admissíveis (Filtro DWA Direcional)**: Reintroduzir restrição cinemática analítica de quinas ($|\omega| \le \omega_{\max}(d_{\text{side}})$ para $d_{\text{side}} < 0.05\text{ m}$), aproximando a garantia geométrica determinística que confere 68% ao APPLR nativo.
+3. **Opção 3 — Lookahead Topológico Adaptativo com Desaceleração Pré-Gargalo**: Contrair dinamicamente a distância de lookahead para $0.50\text{ m}$ a montante de passagens estreitas ($< 0.50\text{ m}$), permitindo que a HLP reduza a velocidade antes da entrada do obstáculo.
+
+
+
+

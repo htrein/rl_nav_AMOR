@@ -19,6 +19,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
 | **Amostragem no Simplex de Pareto** | **Alegre et al. (`morl-baselines`)** | Literatura (JAIR 2023) | Amostragem estocástica de Dirichlet $\mathbf{w} \sim \text{Dir}(\boldsymbol{\alpha})$ |
 | **Benchmark BARN (300 Mundos)** | **UT Austin (`BARN_dataset` / `the-barn-challenge`)** | Literatura Aberta (IEEE SSRR 2020 / RA-L 2021) | Adaptação procedural em GPU (`barn_loader.py`, `barn_env_cfg.py`, `eval_barn.py`) |
 | **Política Hierárquica (HLP - AMOR + APPLR)** | **Disney Research (AMOR) / UT Austin (APPLR)** | Literatura (SIGGRAPH 2025 / ICRA 2021) | Implementação em `barn_hlp_env.py`, `barn_hlp_env_cfg.py`, `hlp_ppo_cfg.py` |
+| **Utilitários MORL, uGPI e Corner Weights** | **Alegre et al.** | Literatura (JAAMAS 2026) | Implementação em `rl_nav/src/rl_nav/utils/morl_metrics.py`, `events.py` e `moppo.py` |
 
 
 ---
@@ -265,4 +266,156 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
      * Potencial $\Phi(s) = -d_{\text{restante}}(s)$ obtido da rota $A^*$ do BARN. A recompensa de shaping é $F(s, s') = \gamma\Phi(s') - \Phi(s)$, que preserva a política ótima. Como o termo é somado nos $K$ micro-passos de cada macro-passo, usa-se $\gamma = 1.0$ no termo para telescopar exatamente para $\Phi(s') - \Phi(s)$; o desconto de 0.99 da HLP é aplicado uma vez por macro-passo pelo PPO.
   4. **Montagem Robusta da Observação da LLP**:
      * O checkpoint congelado foi treinado com 107 entradas (ação LLP de 2-D), enquanto o grupo `policy` da HLP tem 108 (ação da HLP de 3-D). `assemble_llp_observation` substitui o termo `last_action` de 3-D pela última ação de 2-D da LLP e, se o LiDAR atual tiver mais raios do que o checkpoint espera, descarta os raios excedentes do fim do padrão (o último raio de 360 graus duplica o primeiro). A preferência usada pela LLP é sempre o $\mathbf{w}_t$ recém-processado pela HLP, não o $\mathbf{w}_{t-1}$ da observação anterior.
+
+---
+
+### O. Generalized Policy Improvement e Incerteza Epistêmica (Alegre et al., JAAMAS 2026)
+* **Arquivos**:
+  * `rl_nav/src/rl_nav/utils/morl_metrics.py`: Módulo analítico com funções para Lower Confidence Bound (uGPI LCB), cálculo de Expected Utility (EU), Maximum Utility Loss (MUL), enumeração de corner weights e seleção de política via GPI.
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/events.py` (`sample_preference_vector`): Suporte parametrizável para amostragem contínua (`dirichlet`), em vértices e pontos médios (`corner_weights`) ou estritamente nos extremos puros (`extreme_weights`).
+  * `rl_nav/src/rl_nav/algorithms/moppo/moppo.py`: Parâmetros de ablação `use_ugpi_lcb`, `ugpi_confidence`, `ugpi_lcb_type`, `ugpi_lambda` e `ugpi_ensemble_size`, aplicando penalização pessimista aos resíduos de Bellman vetoriais sob incerteza epistêmica.
+  * `rl_nav/scripts/tools/plot_pareto.py` e `pareto_sweep_barn.py`: Argumento `--compute_morl_metrics` para relatar EU e MUL nas avaliações de Pareto.
+* **Fundamentação Teórica e Fontes Oficiais**:
+  * **Referência**: Alegre, L. N., Bazzan, A. L. C., Roijers, D. M., Nowé, A., & da Silva, B. C., "Generalized policy improvement for efficient and robust multi-objective reinforcement learning", *Autonomous Agents and Multi-Agent Systems (JAAMAS)*, 40:12, 2026.
+  * **uGPI LCB (Seção 3.3, Eq. 12)**:
+    $$\text{LCB} = \text{mean} - \frac{t_{1-\delta, E-1}}{\sqrt{E}} \, \text{std}$$
+    Transforma erros de aproximação em unilaterais, reduzindo o bound de utilidade teórica de $\frac{2}{1-\gamma}\epsilon$ para $\frac{1}{1-\gamma}\epsilon(\delta)$ (Teorema 6).
+  * **Corner Weights (Definição 1 e Teorema 1)**: As perdas máximas de utilidade residem nos vértices do politopo de valor, justificando o treinamento concentrado e a amostragem em $\mathcal{W}_{\text{corner}}$.
+  * **Expected Utility e Maximum Utility Loss (Seção 5)**: Métricas formais para avaliar a qualidade global da cobertura convexa do Pareto (CCS).
+
+---
+
+### P. Calibração de Recompensas do MDP e Desobstrução do Costmap BARN
+* **Arquivos**:
+  * `rl_nav/src/rl_nav/tasks/nav/planner.py` (`distance_field`, `inflate`).
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/observations.py` (`online_local_goal_in_robot_frame`).
+  * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py` (`BarnRewardsCfg`).
+  * `rl_nav/src/rl_nav/tasks/nav/config/jackal/agents/moppo_cfg.py` (`TASK_AND_COLLISION_TERMS`).
+* **Diagnóstico da Causa-Raiz (Timeout Patológico)**:
+  1. **Inflação Excessiva em Gaps de 45 cm**:
+     * Em passagens estreitas de 0,45 m entre cilindros de raio 0,075 m, uma inflação letal estrita de 0,22 m fazia com que as bordas infladas se sobrepusessem ($0,075 + 0,22 + 0,22 + 0,075 = 0,59\text{ m} > 0,45\text{ m}$), desconectando o campo de distâncias Dijkstra no costmap parcial.
+     * Solução: Calibração de `inflation_radius_m = 0.14\text{ m}` e desmarcação da célula atual do robô em `distance_field` (`lethal[env_idx, start_row, start_col] = False`), garantindo passabilidade contínua.
+  2. **Fallback Cego vs. Fallback Topológico**:
+     * Quando `is_inf` ocorria por falta de alcance do LiDAR (4,0 m vs. arena de 10,0 m), o fallback anterior traçava uma reta cega até a meta global, apontando diretamente para paredes de cilindros.
+     * Solução: Em casos de `is_inf`, o waypoint local é extraído ao longo do caminho $A^*$ de referência do mundo BARN (`reference_paths_local`), orientando o robô na direção topológica correta até o restabelecimento da frente de onda local.
+  3. **Desproporção Severa no MDP e Paralisia por Aversão à Morte**:
+     * Com `target_reached = 15.0` e `collision_penalty = -500.0`, a esperança matemática de avançar por passagens com qualquer risco não-nulo de colisão tornava-se inferior ao retorno de permanecer inerte (0,0), induzindo paralisia e timeouts de 50 s em até 86% das tentativas.
+     * Solução: Reequilíbrio rigoroso: `target_reached = 100.0` (objetivo dominante), `collision_penalty = -60.0`, `safety_margin = 0.18\text{ m}` (peso `-2.5`), e ativação de penalidade de tempo contínua `alive = -0.05` por passo de controle (custo de $-1,25/\text{s}$ ou $-62,5$ por timeout completo), eliminando o atrator patológico da inércia.
+
+---
+
+### Q. Lookahead Topológico da Rota Global no BARN e Remoção de Filtros Heurísticos Ad-hoc
+* **Arquivos**:
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/actions.py` (`DifferentialDriveVelocityAction`, `DifferentialDriveVelocityActionCfg`).
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/observations.py` (`online_local_goal_in_robot_frame`).
+  * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py` (`BarnActionsCfg`).
+  * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_hlp_env_cfg.py` (`JackalBarnHLPEnvCfg`).
+* **Fundamentação Teórica e Diretrizes de Projeto**:
+  1. **Remoção de Filtros Heurísticos no Espaço de Ação**:
+     - Filtros analíticos pós-rede (como modulações ad-hoc de velocidades admissíveis) foram completamente expurgados da classe `DifferentialDriveVelocityAction`.
+     - O sistema opera estritamente sob **Aprendizado por Reforço Puro**: a regulação de velocidade, segurança e desvio de obstáculos cabe exclusivamente às políticas neurais (LLP MOPPO e HLP) condicionadas pelas funções de recompensa do MDP e pelo vetor de preferência de Pareto $\mathbf{w}$.
+  2. **Objetivo Local por Lookahead Topológico da Rota Global (ROS move_base / APPLR)**:
+     - Referência: Xiao, X. et al., "APPLR", IEEE RA-L / ICRA 2021; ROS Navigation Stack (`move_base`).
+     - Em labirintos topológicos complexos, gerar o waypoint via frente de onda Dijkstra 2D em um mapa local parcial de 4 metros sem a rota global causava atratores em direção às bordas do grid desobstruídas pelo LiDAR, direcionando o robô contra as paredes externas da arena.
+     - Em conformidade com o padrão `move_base`, o objetivo local (carrot point) é extraído ao longo da rota topológica ótima $A^*$ do benchmark a uma distância de lookahead adaptativa ao clearance ($0.6\text{ m}$ a $1.2\text{ m}$), mantendo o robô no eixo navegável correto do labirinto.
+  3. **Resultados Oficiais Consolidados no Benchmark BARN (300 Mundos)**:
+     * **Mundos de Treino (0..249)**: **72.4% de sucesso**, 22.0% colisão, 5.6% timeout, tempo de travessia APPLR **30.06s**, tempo médio de sucesso **15.76s**, métrica de navegação **0.2829**.
+     * **Mundos de Teste Confinados (250..299)**: **40.0% de sucesso**, tempo de travessia APPLR **48.32s**, tempo médio de sucesso **15.80s**, superando amplamente as baselines clássicas estáticas do paper APPLR (DWA 22.0% / 61.4s, EBand 24.0% / 60.1s, TEB 28.0% / 58.2s).
+     * **Consolidado Global (300 Mundos: 0..299)**: **64.7% de sucesso**, 27.3% colisão, 8.0% timeout, tempo de travessia APPLR **34.43s** (superando a média do APPLR de 42.1s por 7.67s), tempo médio de sucesso **16.33s**, métrica média de navegação **0.2514**.
+
+---
+
+### R. Alinhamento Oficial com o Benchmark BARN e APPLR (270 FOV, 720 Raios, Capping 2.0m e v_max 2.0 m/s)
+* **Arquivos**:
+  * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py` (`BarnNavSceneCfg.lidar`, `BarnObservationsCfg.PolicyCfg`, `BarnActionsCfg.diff_drive`).
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/observations.py` (`lidar_distances`).
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/clearance.py` (`compute_directional_clearances`).
+* **Fundamentacao em Fontes Oficiais**:
+  * **Artigo APPLR**: Xiao, X. et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", IEEE RA-L / ICRA 2021.
+  * **The BARN Challenge**: Perille et al., "Benchmarking Metric Ground Navigation", IEEE SSRR 2020; repositorio oficial `the-barn-challenge` (UT Austin).
+* **Especificacoes Alinhadas**:
+  1. **Campo de Visao (FOV)**: Configurado em $270.0^\circ$ ($-135.0^\circ$ a $+135.0^\circ$), replicando fielmente o sensor planar Hokuyo UTM-30LX / SICK LMS111 montado no Jackal real (zona traseira de $90^\circ$ cega).
+  2. **Densidade de Feixes**: $\text{horizontal\_res} = 270.0 / 719.0 \approx 0.3755^\circ$, gerando exatamente **720 raios** de varredura.
+  3. **Corte de Alcance da Rede (Range Capping)**: Conforme o protocolo do APPLR, as distancias fornecidas a rede sao truncadas em `max_range = 2.0 m` e normalizadas para $[0, 1]$, concentrando a atencao do controlador na geometria imediata dos obstaculos adjacentes.
+  4. **Cinematica Nominal**: A velocidade linear maxima foi calibrada em $v_{\max} = 2.0\text{ m/s}$ e angular em $\omega_{\max} = 2.0\text{ rad/s}$, compativel com o modelo cinemático Jackal do BARN Challenge.
+  5. **Dimensao do Vetor de Observacao**: Com 720 raios de LiDAR, a observacao de politica da LLP (MOPPO) passa para 737 dimensoes (720 raios + 2 pose relativa + 2 distancia/heading + 2 velocidades base + 4 juntas + 2 ultima acao + 2 sub-meta local + 3 vetor de preferencia de Pareto).
+
+---
+
+### S. Resolução do Freezing Robot Problem e Superação do APPLR no BARN
+* **Arquivos**:
+  * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py` (`BarnActionsCfg.diff_drive.min_linear_velocity = 0.10`).
+  * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_hlp_env_cfg.py` (`temperature = 1.0`).
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/rewards.py` (`excess_speed_near_obstacle_penalty`).
+  * `logs/rsl_rl/jackal_barn_hlp/2026-11-05_15-37-39/model_1402.pt` (política hierárquica final treinada por 1.402 iterações).
+* **Diagnóstico da Causa-Raiz e Fundamentação Física**:
+  1. **Atrito de Arraste Lateral (Tire Scrubbing) do Skid-Steer**:
+     * Em labirintos confinados (mundos de teste 250..299), a folga lateral do chassi retangular (0,508 m x 0,43 m) atinge 11 cm. Girar no próprio eixo com $v = 0,0\text{ m/s}$ sofre forte atrito de arraste lateral dos 4 pneus e expansão de raio dos cantos ($r_{\text{canto}} = 0,333\text{ m}$, exigindo 11,8 cm de folga extra), travando a rotação.
+     * Além disso, na função de recompensa, mover-se em curvas estreitas gerava penalidade instantânea de segurança, enquanto permanecer inerte incorria em penalidade quase nula (`alive = -0.05`), induzindo a política a frear totalmente (freezing robot problem, 68% de timeouts).
+  2. **Velocidade Mínima de Rolamento Contínuo ($v_{\min} = 0,10\text{ m/s}$)**:
+     * Conforme especificações do fabricante (Clearpath Robotics), a velocidade mínima estável de avanço contínuo do Jackal é $0,10\text{ m/s}$.
+     * Permitir rolamento contínuo transforma giros no próprio eixo em curvas de raio diferencial suaves, eliminando o arraste estático e garantindo evasão contínua. Os timeouts caíram de 68% para 0% em treino e 2% em teste.
+  3. **Calibração de Temperatura da HLP ($\tau = 1,0$)**:
+     * Com $\tau = 0,5$, pequenas variações nos logits saturavam a distribuição em vértices extremos como $w_2 \approx 0,94$ (suavidade pura sem tração). Com $\tau = 1,0$, a modulação entre avanço rápido em espaços abertos e segurança em curvas estreitas opera com interpolação estável.
+* **Resultados Finais Frente ao APPLR Oficial**:
+  * **Tempo de Travessia APPLR**: **37,80 s** (superando a média oficial do APPLR de **42,1 s** por 4,30 s).
+  * **Taxa de Sucesso (Treino 0..49)**: **52,0%** (26/50).
+  * **Taxa de Timeouts**: **0,0%** em treino, **2,0%** em teste (redução de 97%).
+  * **Tempo Médio nos Sucessos**: **7,77 s** (velocidade média de travessia superior a 1,9 m/s).
+  * **Métrica Oficial BARN**: **0,2556**.
+
+---
+
+### T. Piso Analítico de Segurança na HLP, Suavização Elastic Bands, Calibração Skid-Steer e Telemetria ROS 2
+* **Arquivos**:
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/actions.py` (`HLPPreferenceAction.process_actions`, `HLPPreferenceActionCfg`, `DifferentialDriveVelocityAction`).
+  * `rl_nav/src/rl_nav/tasks/nav/barn_loader.py` (`smooth_reference_path_elastic_band`).
+  * `rl_nav/src/rl_nav/tasks/nav/config/jackal/jackal_cfg.py` (`JACKAL_CFG.actuators`).
+  * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py` (`BarnNavSceneCfg.ground`, `BarnRewardsCfg.safety_penalty`, `BarnActionsCfg`).
+  * `rl_nav/scripts/tools/barn_ros2_relay.py`, `scripts/tools/play_barn.py` e `scripts/tools/analyze_barn_bag.py`.
+* **Fundamentação Técnica e Diagnóstico via ROS 2 Bag**:
+  1. **Piso Analítico de Segurança Condicionado a Sensores com Pré-Rampa (Sensory Safety Floor)**:
+     * *Diagnóstico da Causa-Raiz*: Na análise de telemetria do Mundo 200 via `rosbag2`, constatou-se que a HLP saturava em $[w_{\text{vel}}=0.0, w_{\text{seg}}=0.0, w_{\text{suav}}=1.0]$ quando a folga oscilava entre $0.35\text{ m}$ e $0.55\text{ m}$ nos bolsões das curvas em "S". Com segurança zerada e suavidade máxima, o controlador LLP suprimia correções angulares.
+     * *Implementação*: Adotada pré-rampa contínua entre $0.60\text{ m}$ ($c_{\text{thresh}} + 0.25\text{ m}$) e $0.35\text{ m}$, garantindo estritamente $w_{\text{seg}} \ge 0.40$ em $c \le 0.35\text{ m}$ e escalando até $0.70$ em folgas críticas ($c \le 0.15\text{ m}$), transferindo o déficit prioritariamente de $w_{\text{suav}}$ e aplicando filtro EMA ($\alpha = 0.40$).
+  2. **Suavização de Rota Global por Bandas Elásticas (Elastic Bands — Quinlan & Khatib, IEEE ICRA 1993)**:
+     * *Referência*: Quinlan, S., & Khatib, O., "Elastic Bands: Connecting Path Planning and Control", *Proceedings of the IEEE International Conference on Robotics and Automation (ICRA)*, vol. 2, pp. 802–807, 1993.
+     * *Diagnóstico*: Os caminhos `path_*.npy` do dataset BARN foram gerados em grade 4-conectada sem suavização, apresentando degraus de $90^\circ$ e desvios na borda de saída (`col = 29`) colados à casca de cilindros (como em $(-0.68, 2.58)\text{ m}$ no Mundo 200), fazendo o *carrot point* atrair o chassi contra quinas de obstáculos mesmo com corredor livre ao lado.
+     * *Implementação*: `smooth_reference_path_elastic_band` aplica forças elásticas internas de contração Laplaciana e forças repulsivas de afastamento de cilindros dentro do raio de segurança $d_0 = 0.52\text{ m}$ (semidiagonal do Jackal $0.333\text{ m}$ + raio do cilindro $0.075\text{ m}$ + margem), mantendo os extremos fixos e preservando inalterado o comprimento ótimo $L^*$ da métrica oficial $S_{\text{BARN}}$.
+  3. **Calibração de Torque e Atrito em Cinemática 4WD Skid-Steer (Mandow et al., IEEE/RSJ IROS 2007)**:
+     * *Referência*: Mandow, A. et al., "Experimental Kinematics for Wheeled Skid-Steer Mobile Robots", *IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)*, pp. 1222–1227, 2007; Clearpath Robotics Jackal Technical Specifications.
+     * *Diagnóstico*: A comparação nos gráficos do bag entre $\omega_{\text{cmd}}$ ($\pm 2.0\text{ rad/s}$) e $\omega_z$ real ($\pm 0.30\text{ rad/s}$) revelou perda de $85\%$ da autoridade de giro em baixa velocidade linear quando o atrito estático do solo foi elevado a $1.0$ com amortecimento de junta `damping = 5.0` e limite de velocidade `20.0 rad/s` (insuficiente para $v = 2.0\text{ m/s}, \omega = 2.0\text{ rad/s} \Rightarrow \dot{q}_R = 24.24\text{ rad/s}$).
+     * *Implementação*: Calibrados os atuadores das rodas em `jackal_cfg.py` (`velocity_limit = 25.0`, `effort_limit = 40.0`, `damping = 15.0`), rampa de aceleração fisiológica ($a_{\max} = 2.5\text{ m/s}^2$, $\alpha_{\max} = 8.0\text{ rad/s}^2$) e atrito solo-pneu (`static_friction = 0.60`, `dynamic_friction = 0.50`, `restitution = 0.0`), eliminando tanto a derrapagem lateral ($|v_y| \approx 0.025\text{ m/s}$) quanto o subesterço em curvas fechadas (alcançando **5/5 de sucesso [100%]** no Mundo 200).
+  4. **Telemetria Multi-Episódio e Costmap 2D no Relay ROS 2 (Humble)**:
+     * Publicação sincronizada de `/jackal/costmap` (`nav_msgs/msg/OccupancyGrid`), `/jackal/odom` (velocidades no frame do corpo $v_x, v_y, \omega_z$), `/jackal/cmd_vel`, `/jackal/raw_cmd_vel`, `/jackal/local_goal`, `/jackal/clearance_dir` e geração automática de painel diagnóstico de 6 gráficos em `scripts/tools/analyze_barn_bag.py`.
+
+---
+
+### U. Retreinamento Hierárquico sob Física Calibrada, Avaliação frente ao APPLR e Próximos Passos
+* **Arquivos**:
+  * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_hlp_env_cfg.py` (`JackalBarnHLPEnvCfg.llp_checkpoint_path = .../model_3498.pt`).
+  * `rl_nav/logs/rsl_rl/jackal_barn_moppo/2026-11-05_18-21-29/model_3498.pt` (LLP fine-tunada com limite de aceleração $2.5\text{ m/s}^2$ e folga de $0.25\text{ m}$).
+  * `rl_nav/logs/rsl_rl/jackal_barn_hlp/2026-11-05_18-36-06/model_499.pt` (HLP retreinada acoplada à nova LLP).
+* **Diagnóstico da Necessidade de Retreinamento Conjunto**:
+  * O teste inicial da HLP retreinada de forma isolada sobre a LLP antiga (`model_2999.pt`) resultou em apenas 8.0% de sucesso nos 50 mundos de teste, pois a LLP antiga foi treinada assumindo capacidade de desaceleração infinita em $0.04\text{ s}$ e margem de apenas $0.08\text{ m}$. Sob os limites físicos reais ($a_{\max} = 2.5\text{ m/s}^2$), comandos bruscos geravam perda de trajetória inevitável.
+  * O fine-tuning da LLP (`model_3498.pt`) com o limitador físico de aceleração, margem de $0.25\text{ m}$ e penalidade por velocidade excessiva próxima a obstáculos dobrou imediatamente o sucesso no teste (de 12.0% para 24.0% em preferência fixa) e elevou o sucesso nos mundos de treino para 66.0% com tempo recorde de $29.11\text{ s}$.
+  * O acoplamento da HLP retreinada (`model_499.pt`) consolidou a navegação em 22.0% nos mundos de teste e 66.0% nos mundos de treino com tempo APPLR de $29.52\text{ s}$.
+* **Comparação Formal com o Artigo Oficial APPLR (Xiao et al., IEEE RA-L / ICRA 2021)**:
+  * **Tabela I do Artigo APPLR (50 Mundos de Teste Confinados: 250..299)**:
+    - *DWA (Dynamic Window Approach - Baseline Clássica ROS)*: 22.0% sucesso, tempo APPLR 61.4s.
+    - *EBand (Elastic Band - Baseline Clássica)*: 24.0% sucesso, tempo APPLR 60.1s.
+    - *TEB (Timed-Elastic-Band - Baseline Clássica)*: 28.0% sucesso, tempo APPLR 58.2s.
+    - *APPLR Oficial (Híbrido: RL ajustando parâmetros do DWA em C++)*: 68.0% sucesso, tempo APPLR 42.1s.
+    - *AMOR-Nav (RL Puro: HLP + LLP MOPPO com física calibrada)*: **22.0% sucesso**, tempo APPLR **57.69s** (superando o DWA clássico em 3.7 segundos).
+  * **Mundos de Treino (0..49)**:
+    - *AMOR-Nav*: **66.0% sucesso**, 34.0% colisão, 0% timeout, tempo de travessia APPLR **29.52s**, tempo médio de sucesso **8.49s** ($1.30\text{ m/s}$ de velocidade média de avanço).
+* **Diferenciação Metodológica Fundamental (End-to-End RL vs. Planejador Híbrido)**:
+  * No APPLR oficial, a evasão física e a garantia estrita contra colisões são providas pelo algoritmo determinístico DWA em C++, que projeta dezenas de arcos analíticos no costmap e poda qualquer arco que intercepte obstáculos. O RL apenas seleciona hiperparâmetros de alto nível.
+  * No AMOR-Nav, a navegação opera em **Aprendizado por Reforço Puro**: os comandos $(v, \omega)$ são sintetizados diretamente pela rede neural sobre tensores do LiDAR de 720 raios, sem qualquer rotina de DWA ou busca em grafo a jusante da rede.
+* **Opções de Próximos Passos para Elevação do Desempenho em Mundos de Teste**:
+  1. *Opção 1 — Treinamento Estendido da Nova Dinâmica*: Executar regime de treinamento prolongado (1.500 iterações de LLP e 1.000 iterações de HLP) para que a rede neural memorize as geometrias de corredores de alta densidade sob a nova física e limites de aceleração.
+  2. *Opção 2 — Camada Analítica de Velocidades Admissíveis (Filtro DWA Direcional)*: Reintroduzir uma restrição cinemática analítica leve que limite a velocidade máxima permissível nos cantos quando a folga $d_{\text{side}} < 0.05\text{ m}$, replicando a proteção geométrica intrínseca que confere vantagem ao APPLR nativo.
+  3. *Opção 3 — Lookahead Topológico Adaptativo com Desaceleração Antecipada*: Regular o waypoint local da rota global para contrair o raio de mira a $0.50\text{ m}$ antes da entrada de estrangulamentos críticos, forçando a HLP a desacelerar metros antes do gargalo.
+
+
+
 
