@@ -44,20 +44,6 @@ def progress_toward_target(
     return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
 
 
-def target_distance_exp(
-    env: ManagerBasedRLEnv,
-    std: float = 2.0,
-    robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
-    target_cfg: SceneEntityCfg = SceneEntityCfg("target"),
-) -> torch.Tensor:
-    """Recompensa contínua baseada na proximidade euclidiana ao alvo: exp(-d / std)."""
-    robot: Articulation = env.scene[robot_cfg.name]
-    target: RigidObject = env.scene[target_cfg.name]
-    dist = torch.norm(target.data.root_pos_w.torch[:, :2] - robot.data.root_pos_w.torch[:, :2], dim=-1)
-    res = torch.exp(-dist / std)
-    return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
-
-
 def target_reached_bonus(
     env: ManagerBasedRLEnv,
     threshold: float = 0.35,
