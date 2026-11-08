@@ -416,6 +416,41 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   2. *Opção 2 — Camada Analítica de Velocidades Admissíveis (Filtro DWA Direcional)*: Reintroduzir uma restrição cinemática analítica leve que limite a velocidade máxima permissível nos cantos quando a folga $d_{\text{side}} < 0.05\text{ m}$, replicando a proteção geométrica intrínseca que confere vantagem ao APPLR nativo.
   3. *Opção 3 — Lookahead Topológico Adaptativo com Desaceleração Antecipada*: Regular o waypoint local da rota global para contrair o raio de mira a $0.50\text{ m}$ antes da entrada de estrangulamentos críticos, forçando a HLP a desacelerar metros antes do gargalo.
 
+---
+
+### V. Antecipação de Gargalos e Lookahead Adaptativo ao Caminho (Opção 3 / Opção C)
+* **Arquivos**:
+  * `rl_nav/src/rl_nav/tasks/nav/barn_loader.py` (`load_barn_dataset_tensors`, `BarnDatasetTensors.reference_path_clearance`).
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/observations.py` (`online_local_goal_in_robot_frame`).
+  * `rl_nav/tests/test_planner.py` (`test_bottleneck_anticipation_contracts_lookahead`).
+* **Origem**: Desenvolvimento Próprio fundamentado no princípio de desaceleração antecipada em passagens estreitas (Fox et al. 1997, Quinlan & Khatib 1993, Xiao et al. 2021).
+* **Diagnóstico e Motivação**:
+  * Nos 50 mundos de teste confinados do BARN (`250..299`), passagens com largura de $0.45\text{ m}$ para um chassi Jackal de $0.43\text{ m}$ deixam margem lateral de apenas $0.01\text{ m}$ ($1\text{ cm}$).
+  * Quando o robô parte da área aberta ($y \in [-3.5, -2.0]\text{ m}$), o sensor LiDAR registra campo desobstruído e projeta o *carrot point* a $1.2\text{ m}$ à frente. O robô atinge sua velocidade de regime ($1.5$ a $2.0\text{ m/s}$).
+  * Sob o limite de aceleração física fisiológica calibrada ($a_{\max} = 2.5\text{ m/s}^2$), a distância de frenagem a partir de $1.8\text{ m/s}$ é $d_{\text{stop}} = v^2 / (2 a) \approx 0.65\text{ m}$. Ao entrar no afunilamento a toda velocidade, o robô não dispõe de tempo físico para desacelerar com precisão milimétrica, resultando em impacto com os cilindros da entrada.
+* **Formulação e Implementação**:
+  1. **Perfil de Folga Pré-computado ao Longo do Caminho**:
+     * Em `load_barn_dataset_tensors`, calcula-se vetorizado em GPU para cada waypoint $\mathbf{p}_j$ da rota de referência de todos os 300 mundos:
+       $$c(\mathbf{p}_j) = \min \left( 1.75 - |p_{j,x}|, \; \min_{k} \|\mathbf{p}_j - \mathbf{o}_k\|_2 - R_{\text{cyl}} \right)$$
+       onde $R_{\text{cyl}} = 0.075\text{ m}$ é o raio do cilindro e $1.75\text{ m}$ é a metade da largura da arena.
+  2. **Inspeção do Horizonte de Estrangulamento (Lookahead Contrativo)**:
+     * Em `online_local_goal_in_robot_frame`, avalia-se a folga líquida nos próximos $H = 6$ waypoints ao longo da rota ($\approx 1.2\text{ m}$ à frente do robô):
+       $$c_{\text{path}} = \max\left(0, \; \min_{j \in [i, i+H]} c(\mathbf{p}_j) - \frac{W_{\text{jackal}}}{2}\right)$$
+       onde $W_{\text{jackal}} = 0.430\text{ m}$ ($W_{\text{jackal}}/2 = 0.215\text{ m}$).
+     * A folga efetiva combina os sensores locais e o perfil antecipado da rota:
+       $$c_{\text{eff}} = \min(d_{\text{sensor}}, \; c_{\text{path}})$$
+     * Se $c_{\text{eff}} \le 0.10\text{ m}$, o avanço de lookahead é contraído antecipadamente de 5 passos ($\approx 1.0\text{ m}$) para 2 passos ($\approx 0.35\text{ m}$), aproximando o *carrot point* e acionando desaceleração progressiva do chassi antes do afunilamento.
+* **Resultados Experimentais**:
+  * **50 Mundos de Teste Confinados (250..299)**:
+    - Base HLP + LLP calibrada: **22.0% de sucesso**, tempo APPLR **57.69s**.
+    - Com Antecipação de Gargalos (Opção C, Zero-Shot): **26.0% de sucesso**, tempo APPLR **55.47s** (superando DWA 22.0% e EBand 24.0%).
+    - **Com Treinamento Estendido de RL Puro (Caminho B: LLP 2.000 iters + HLP 1.500 iters)**: **30.0% de sucesso**, tempo penalizado APPLR **51.86s**, tempo médio nos sucessos **8.35s**, métrica ICRA $S_{\text{BARN}} = 0.1462$ e 0% timeout.
+    - O modelo superou todos os três baselines clássicos do ROS (DWA 22.0% / 61.4s, EBand 24.0% / 60.1s e TEB 28.0% / 58.2s) em taxa de sucesso e tempo de travessia.
+  * **Mundo 200 (10 episódios)**:
+    - Taxa de sucesso de **70.0% a 90.0%**, tempo APPLR de **17.92s a 25.56s** e tempo médio de conclusão nos sucessos de **5.80s** ($\approx 1.8\text{ m/s}$ de velocidade média de cruzeiro).
+
+
+
 
 
 

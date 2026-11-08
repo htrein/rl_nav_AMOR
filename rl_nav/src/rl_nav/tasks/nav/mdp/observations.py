@@ -119,14 +119,18 @@ def online_local_goal_in_robot_frame(
     max_lookahead_steps: int = 5,
     clearance_low_m: float = 0.10,
     clearance_high_m: float = 0.40,
+    anticipate_bottlenecks: bool = True,
+    anticipation_horizon_steps: int = 6,
+    robot_half_width_m: float = 0.215,
 ) -> torch.Tensor:
     """Calcula o objetivo local navegável no frame do robô ao longo da rota de referência do BARN.
 
     Inspirado no planejador local DWA / move_base do APPLR (Xiao et al., ICRA 2021):
     o objetivo local (carrot point) e extraido ao longo do plano global otimo A* do benchmark
-    a uma distancia de lookahead adaptativa ao clearance do robo, transformado para o frame
-    do veiculo (x_b, y_b). Isso fornece ao controlador reativo a orientacao topologica
-    correta em labirintos complexos, eliminando desvios cegos em direcao a paredes laterais.
+    a uma distancia de lookahead adaptativa a folga do robo e ao perfil antecipado de
+    estrangulamento da rota, transformado para o frame do veiculo (x_b, y_b). Isso permite que
+    o robo desacelere de forma controlada antes de alcancar corredores estreitos, eliminando
+    colisoes na entrada dos gargalos e preservando navegacao em RL puro.
     Retorna tensor (num_envs, 2) com [x_b, y_b] do waypoint local relativo ao robo.
     """
     from rl_nav.tasks.nav.barn_loader import load_barn_dataset_tensors
@@ -147,14 +151,34 @@ def online_local_goal_in_robot_frame(
     dist_sq = torch.sum(diff_path * diff_path, dim=-1)
     closest_idx = torch.argmin(dist_sq, dim=-1)
 
-    # Determina o avanco (lookahead) em passos da rota
-    if adaptive_lookahead and hasattr(env.scene, "sensors") and sensor_cfg.name in env.scene.sensors:
-        from rl_nav.tasks.nav.mdp.clearance import compute_directional_clearances
+    # Determina o avanco (lookahead) em passos da rota com antecipacao de gargalos
+    if adaptive_lookahead:
+        clearance_list = []
+        if hasattr(env.scene, "sensors") and sensor_cfg.name in env.scene.sensors:
+            from rl_nav.tasks.nav.mdp.clearance import compute_directional_clearances
 
-        sensor = env.scene.sensors[sensor_cfg.name]
-        d_ahead, d_side = compute_directional_clearances(sensor, robot)
-        min_clearance = torch.minimum(d_ahead, d_side)
-        ratio = ((min_clearance - clearance_low_m) / (clearance_high_m - clearance_low_m)).clamp(0.0, 1.0)
+            sensor = env.scene.sensors[sensor_cfg.name]
+            d_ahead, d_side = compute_directional_clearances(sensor, robot)
+            clearance_list.append(torch.minimum(d_ahead, d_side))
+
+        if anticipate_bottlenecks and hasattr(dataset, "reference_path_clearance"):
+            path_clr = dataset.reference_path_clearance[world_ids]
+            max_p_idx = path_clr.shape[1] - 1
+            horizon_offsets = torch.arange(
+                anticipation_horizon_steps + 1, device=env.device, dtype=torch.long
+            ).unsqueeze(0)
+            eval_indices = torch.clamp(closest_idx.unsqueeze(1) + horizon_offsets, max=max_p_idx)
+            path_clr_ahead = torch.gather(path_clr, 1, eval_indices)
+            min_path_clr = torch.min(path_clr_ahead, dim=-1).values
+            net_path_clr = torch.clamp(min_path_clr - robot_half_width_m, min=0.0)
+            clearance_list.append(net_path_clr)
+
+        if len(clearance_list) > 0:
+            effective_clearance = torch.stack(clearance_list, dim=-1).min(dim=-1).values
+        else:
+            effective_clearance = torch.full((num_envs,), clearance_high_m, device=env.device)
+
+        ratio = ((effective_clearance - clearance_low_m) / (clearance_high_m - clearance_low_m)).clamp(0.0, 1.0)
         step_advance = torch.round(min_lookahead_steps + ratio * (max_lookahead_steps - min_lookahead_steps)).long()
     else:
         step_advance = torch.full((num_envs,), lookahead_steps, device=env.device, dtype=torch.long)

@@ -69,6 +69,7 @@ class BarnDatasetTensors:
     # Caminho A* no frame local, completado repetindo o ultimo ponto ate o maior comprimento.
     reference_paths_local: torch.Tensor     # (300, P, 2)
     reference_path_arclength: torch.Tensor  # (300, P)
+    reference_path_clearance: torch.Tensor  # (300, P) folga minima lateral/obstaculos em cada waypoint
 
 
 def resolve_barn_dataset_dir(custom_dir: str | None = None, auto_download: bool = True) -> str:
@@ -338,12 +339,26 @@ def load_barn_dataset_tensors(
     segment_lengths = np.linalg.norm(np.diff(padded_paths, axis=1), axis=-1)
     arclength = np.concatenate([np.zeros((NUM_BARN_WORLDS, 1)), np.cumsum(segment_lengths, axis=1)], axis=1)
 
+    cyl_pos_tensor = torch.tensor(positions, device=device, dtype=torch.float32)
+    paths_tensor = torch.tensor(padded_paths, device=device, dtype=torch.float32)
+    counts_tensor = torch.tensor(counts, device=device, dtype=torch.int32)
+
+    diff = paths_tensor.unsqueeze(2) - cyl_pos_tensor[:, :, :2].unsqueeze(1)
+    dist = torch.norm(diff, dim=-1) - BARN_CYLINDER_RADIUS
+    k_idx = torch.arange(positions.shape[1], device=device).unsqueeze(0)
+    valid_mask = k_idx < counts_tensor.unsqueeze(1)
+    dist = torch.where(valid_mask.unsqueeze(1), dist, torch.tensor(1e6, device=device))
+    min_cyl_dist = torch.min(dist, dim=-1).values
+    wall_dist = 1.75 - torch.abs(paths_tensor[:, :, 0])
+    clearance_tensor = torch.minimum(min_cyl_dist, wall_dist)
+
     tensors = BarnDatasetTensors(
-        cylinder_positions_local=torch.tensor(positions, device=device, dtype=torch.float32),
-        cylinder_counts=torch.tensor(counts, device=device, dtype=torch.int32),
+        cylinder_positions_local=cyl_pos_tensor,
+        cylinder_counts=counts_tensor,
         optimal_path_lengths=torch.tensor(path_lengths, device=device, dtype=torch.float32),
-        reference_paths_local=torch.tensor(padded_paths, device=device, dtype=torch.float32),
+        reference_paths_local=paths_tensor,
         reference_path_arclength=torch.tensor(arclength, device=device, dtype=torch.float32),
+        reference_path_clearance=clearance_tensor,
     )
     _CACHED_DATASET[cache_key] = tensors
     return tensors

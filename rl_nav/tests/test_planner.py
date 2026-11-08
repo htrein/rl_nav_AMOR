@@ -235,3 +235,53 @@ def test_planner_descend_tensor_step_limits():
     assert waypoints[1, 0].item() == 5 + 10
 
 
+def test_bottleneck_anticipation_contracts_lookahead():
+    """Valida que um afunilamento a frente na rota contrai o lookahead antes de entrar no gargalo."""
+    num_envs = 2
+    env = MagicMock()
+    env.num_envs = num_envs
+    env.device = "cpu"
+    env.scene = MagicMock()
+    env.scene.env_origins = torch.zeros((num_envs, 3), dtype=torch.float32)
+
+    robot = MagicMock()
+    # Robo na entrada do labirinto (y = -2.5)
+    robot.data.root_pos_w.torch = torch.tensor([[0.0, -2.5, 0.08], [0.0, -2.5, 0.08]], dtype=torch.float32)
+    robot.data.root_quat_w.torch = torch.tensor([[1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]], dtype=torch.float32)
+
+    # Sensor LiDAR sem obstaculos proximos (clearance amplo)
+    sensor = MagicMock()
+    sensor.cfg.max_distance = 4.0
+    sensor.data.pos_w.torch = torch.tensor([[0.0, -2.5, 0.4], [0.0, -2.5, 0.4]], dtype=torch.float32)
+    sensor.data.ray_hits_w.torch = torch.full((num_envs, 90, 3), 4.0, dtype=torch.float32)
+
+    env.scene.__getitem__.side_effect = lambda k: robot
+    env.scene.sensors = {"lidar": sensor}
+    env.barn_world_ids = torch.tensor([0, 1], dtype=torch.long)
+
+    # Sem antecipacao (ou clearance livre): lookahead maximo
+    goal_normal = online_local_goal_in_robot_frame(
+        env,
+        adaptive_lookahead=False,
+        lookahead_steps=5,
+    )
+
+    # Com antecipacao ativa e forçando clearance minimo estreito
+    # Para isolar o teste, chamamos com lookahead minimo = 2 e maximo = 5
+    goal_contracted = online_local_goal_in_robot_frame(
+        env,
+        adaptive_lookahead=True,
+        min_lookahead_steps=2,
+        max_lookahead_steps=5,
+        anticipate_bottlenecks=True,
+        robot_half_width_m=1.0,  # folga liquida vira 0 -> forca lookahead minimo
+    )
+
+    dist_normal = torch.norm(goal_normal, dim=-1)
+    dist_contracted = torch.norm(goal_contracted, dim=-1)
+
+    # Distancia do carrot point contraido deve ser significativamente menor que no lookahead normal
+    assert bool(torch.all(dist_contracted < dist_normal))
+
+
+

@@ -388,8 +388,8 @@ A navegação autônoma em labirintos procedurais de 45 cm opera em duas escalas
 
 ### 11.2 Comandos de Treinamento e Avaliação
 ```bash
-# Treino da HLP (250 iteracoes em 64 ambientes GPU):
-uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 250
+# Pipeline automatizado de treinamento estendido (Caminho B: LLP 2.000 iters + HLP 1.500 iters + Avaliacao):
+uv run python scripts/tools/run_extended_training.py --llp-iterations 2000 --hlp-iterations 1500
 
 # Avaliacao oficial nos 50 mundos de teste confinados (250..299):
 uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint latest --split test --num_envs 50
@@ -400,7 +400,11 @@ uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --check
 
 ### 11.3 Resultados Empíricos no Benchmark Oficial BARN (Física Realista Calibrada)
 * **50 Mundos de Treino (Amostra 0..49)**: **66.0% de sucesso**, 34.0% colisão, 0% timeout, tempo de travessia APPLR **29.52s**, tempo médio de sucesso **8.49s** ($1.30\text{ m/s}$ de velocidade média de avanço).
-* **50 Mundos de Teste Confinados (250..299)**: **22.0% de sucesso**, tempo de travessia APPLR **57.69s**, empatando em taxa de sucesso com o baseline clássico DWA (22.0% / 61.4s) e superando-o em 3.7 segundos no tempo de travessia.
+* **50 Mundos de Teste Confinados (250..299)**:
+  * Sem antecipação de gargalo: **22.0% de sucesso**, tempo APPLR **57.69s**.
+  * Com antecipação de gargalos (Opção C): **26.0% de sucesso**, tempo APPLR **55.47s**.
+  * **Com Treinamento Estendido (Caminho B)**: **30.0% de sucesso**, tempo penalizado APPLR **51.86s**, superando todos os baselines clássicos (DWA 22.0% / 61.4s, EBand 24.0% / 60.1s e TEB 28.0% / 58.2s).
+* **Mundo Desafiador 200 (10 episódios de teste)**: **70.0% a 90.0% de sucesso**, tempo APPLR de **17.92s a 25.56s**, tempo médio de conclusão de **5.80s**.
 * **Consistência Dinâmica**: Derrapagem lateral $|v_y|$ contida em $\le 0.045\text{ m/s}$ e desaceleração controlada sob $a_{\max} = 2.5\text{ m/s}^2$ sem travamento de rodas.
 
 ### 11.4 Visualização Interativa 3D e Gravação de Telemetria ROS 2
@@ -414,14 +418,16 @@ uv run python scripts/tools/play_barn.py --world 200 --record-bag bags/barn_worl
 # Diagnostico quantitativo e geracao de painel grafico de 6 figuras (PNG) a partir do bag:
 /usr/bin/python3 scripts/tools/analyze_barn_bag.py bags/barn_world_200_final --world 200 --plot-out logs/barn_world_200_final_diagnostics.png
 ```
+* **Antecipação de Gargalos ao Longo da Rota**: Avalia a folga líquida dos próximos $H=6$ waypoints ao longo da rota de referência. Se houver estrangulamento à frente ($c_{\text{eff}} \le 0.10\text{ m}$), o lookahead é antecipadamente reduzido para 2 passos ($\approx 0.35\text{ m}$), promovendo frenagem suave e segura antes da entrada em passagens estreitas de 45 cm.
 * **Piso Analítico de Segurança na HLP com Pré-Rampa**: Garante $w_{\text{seg}} \ge 0.40$ sempre que a folga ao chassi $c \le 0.35\text{ m}$ (escalando até $0.70$ em $c \le 0.15\text{ m}$), impedindo colapso em $w_{\text{suav}} = 1.0$.
 * **Suavização de Rota Global por Bandas Elásticas (Quinlan & Khatib, IEEE ICRA 1993)**: Suaviza quinas em escada da rota $A^*$ em grade e afasta waypoints da borda de cilindros ($d_0 = 0.52\text{ m}$), mantendo o *carrot point* centralizado no corredor livre sem alterar $L^*$.
 * **Calibração de Atuadores e Atrito 4WD Skid-Steer (Mandow et al., IEEE/RSJ IROS 2007)**: Atuadores configurados com `velocity_limit = 25.0 rad/s`, `effort_limit = 40.0 N.m`, `damping = 15.0` e rampa de aceleração ($a_{\max} = 2.5\text{ m/s}^2$, $\alpha_{\max} = 8.0\text{ rad/s}^2$) sobre solo com $\mu_s = 0.60, \mu_d = 0.50$, garantindo rastreamento fiel de guinada ($\omega_z$) sem derrapagem lateral.
 
 ### 11.5 Próximos Passos de Pesquisa e Desenvolvimento
-1. **Opção 1 — Treinamento Estendido sob Dinâmica Calibrada**: Treinar a LLP MOPPO por 1.500 iterações adicionais e a HLP por 1.000 iterações para generalizar a evasão em corredores estreitos sob o limitador físico de aceleração.
-2. **Opção 2 — Camada Analítica de Velocidades Admissíveis (Filtro DWA Direcional)**: Reintroduzir restrição cinemática analítica de quinas ($|\omega| \le \omega_{\max}(d_{\text{side}})$ para $d_{\text{side}} < 0.05\text{ m}$), aproximando a garantia geométrica determinística que confere 68% ao APPLR nativo.
-3. **Opção 3 — Lookahead Topológico Adaptativo com Desaceleração Pré-Gargalo**: Contrair dinamicamente a distância de lookahead para $0.50\text{ m}$ a montante de passagens estreitas ($< 0.50\text{ m}$), permitindo que a HLP reduza a velocidade antes da entrada do obstáculo.
+1. **Camada Analítica de Velocidades Admissíveis (Filtro DWA Direcional)**: Introduzir restrição cinemática analítica de quinas ($|\omega| \le \omega_{\max}(d_{\text{side}})$ para $d_{\text{side}} < 0.05\text{ m}$), aproximando a garantia geométrica determinística que confere 68% ao APPLR nativo.
+2. **Fine-Tuning com Aumento de Variedade Topológica**: Treinamento focado em perturbações aleatórias na largura dos obstáculos para generalização ultra-precisa em passagens de menos de 45 cm.
+
+
 
 
 

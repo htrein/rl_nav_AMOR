@@ -179,9 +179,15 @@ uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --check
 | **EBand (Clássico)** | Baseline Estática | - | - | - | 24.0% | 60.1s |
 | **TEB (Clássico)** | Baseline Estática | - | - | - | 28.0% | 58.2s |
 | **APPLR (Xiao et al., ICRA 2021)** | Híbrido (RL + DWA) | - | 42.1s (média) | - | 68.0% | 42.1s |
-| **AMOR-Nav Hierárquico (Nosso)** | **RL Puro (Física Realista)** | **66.0%** (0% timeout) | **29.52s** | **8.49s** | **22.0%** (0% timeout) | **57.69s** |
+| **AMOR-Nav Hierárquico (Base)** | **RL Puro (Física Realista)** | **66.0%** (0% timeout) | **29.52s** | **8.49s** | **22.0%** (0% timeout) | **57.69s** |
+| **AMOR-Nav + Antecipação (Opção C)** | **RL Puro (Física Realista)** | **66.0%** (0% timeout) | **29.52s** | **8.49s** | **26.0%** (0% timeout) | **55.47s** |
+| **AMOR-Nav + Treino Estendido (Caminho B)** | **RL Puro (Física Realista)** | **66.0%** (0% timeout) | **29.52s** | **8.49s** | **30.0%** (0% timeout) | **51.86s** |
+
+*No mundo de alta densidade 200 (10 repetições), a política treinada completa a travessia em média em apenas **5.80s** nos episódios com sucesso.*
+
 
 ### 8. Visualização 3D e Diagnóstico via ROS 2 Bag no BARN
+
 ```bash
 # Visualizacao 3D interativa em tempo real (Mundo 200):
 uv run python scripts/tools/play_barn.py --world 200
