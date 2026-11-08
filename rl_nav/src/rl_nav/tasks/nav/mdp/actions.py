@@ -81,6 +81,29 @@ class DifferentialDriveVelocityAction(ActionTerm):
         # Mapeia ação [:, 1] de [-1, 1] para [-w_max, w_max]
         w = actions[:, 1].clamp(-1.0, 1.0) * self.w_max
 
+        # Camada analitica de velocidades admissiveis (Filtro DWA)
+        if getattr(self.cfg, "enable_dwa_filter", False):
+            sensor_name = getattr(self.cfg, "dwa_sensor_name", "lidar")
+            if (
+                hasattr(self._env, "scene")
+                and hasattr(self._env.scene, "sensors")
+                and sensor_name in self._env.scene.sensors
+            ):
+                from rl_nav.tasks.nav.mdp.clearance import filter_admissible_velocities_dwa
+
+                sensor = self._env.scene.sensors[sensor_name]
+                v, w = filter_admissible_velocities_dwa(
+                    v_cmd=v,
+                    w_cmd=w,
+                    sensor=sensor,
+                    robot=self._asset,
+                    d_margin=getattr(self.cfg, "dwa_margin_m", 0.03),
+                    max_lin_acc=getattr(self.cfg, "max_linear_acceleration", 2.5) or 2.5,
+                    crawl_vel=getattr(self.cfg, "dwa_crawl_velocity_m_s", 0.40),
+                    crawl_dist_thresh=getattr(self.cfg, "dwa_crawl_distance_thresh_m", 0.12),
+                    tight_w_max=getattr(self.cfg, "dwa_tight_w_max", 0.35),
+                )
+
         # Rampa de aceleracao / Rate limiter (elimina trancos e freiadas brutais instantaneas)
         max_lin_acc = getattr(self, "max_lin_acc", getattr(self.cfg, "max_linear_acceleration", 2.5))
         max_ang_acc = getattr(self, "max_ang_acc", getattr(self.cfg, "max_angular_acceleration", 4.0))
@@ -161,6 +184,24 @@ class DifferentialDriveVelocityActionCfg(ActionTermCfg):
 
     max_angular_acceleration: float | None = None
     """Aceleração angular máxima em rad/s^2 (None desativa rampa)."""
+
+    enable_dwa_filter: bool = False
+    """Ativa o filtro analitico de velocidades admissiveis (DWA) para prevencao de colisoes."""
+
+    dwa_margin_m: float = 0.03
+    """Margem de seguranca analitica da pegada em metros."""
+
+    dwa_crawl_velocity_m_s: float = 0.40
+    """Velocidade linear de navegacao em corredores estreitos (m/s)."""
+
+    dwa_crawl_distance_thresh_m: float = 0.12
+    """Limiar de folga lateral para ativacao da velocidade de navegacao cuidadosa (m)."""
+
+    dwa_tight_w_max: float = 0.35
+    """Velocidade angular maxima em corredores estreitos para evitar varredura de cantos (rad/s)."""
+
+    dwa_sensor_name: str = "lidar"
+    """Nome do sensor LiDAR na InteractiveScene."""
 
 
 class HLPPreferenceAction(ActionTerm):

@@ -222,8 +222,11 @@ O benchmark **BARN (Benchmark for Autonomous Robot Navigation)** da UT Austin (P
   # Treino rapido de validacao preliminar (ex: 500 iteracoes, ~15 min)
   uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128 --max_iterations 500
 
-  # Avaliação oficial nos 50 mundos de teste (APPLR Split)
-  uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-MOPPO-v0 --checkpoint latest --split test
+  # Avaliação oficial nos 50 mundos de teste (com Filtro DWA ativo por padrao)
+  uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint latest --split test --num_envs 50
+
+  # Avaliação sem o Filtro DWA (ablation / RL puro sem restrições analíticas)
+  uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint latest --split test --num_envs 50 --disable_dwa
 
   # Avaliação nos 250 mundos de treino
   uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-MOPPO-v0 --checkpoint latest --split train

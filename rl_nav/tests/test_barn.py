@@ -276,5 +276,62 @@ def test_smooth_reference_path_elastic_band():
     assert smoothed[2, 0] > -0.50
 
 
+def test_dwa_filter_frontal_braking():
+    """Valida que o filtro DWA desacelera v sob proximidade de obstaculo frontal (Fox et al. 1997)."""
+    from rl_nav.tasks.nav.mdp.clearance import filter_admissible_velocities_dwa
+
+    sensor = MagicMock()
+    sensor.cfg.max_distance = 4.0
+    robot = MagicMock()
+
+    robot.data.root_pos_w = torch.zeros((1, 3))
+    robot.data.root_quat_w = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
+
+    # Obstaculo a 0.35m a frente (folga = 0.35 - 0.254 = 0.096m)
+    hits = torch.full((1, 10, 3), 3.99)
+    hits[0, 0] = torch.tensor([0.35, 0.0, 0.0])
+    sensor.data.ray_hits_w = hits
+    sensor.data.pos_w = torch.zeros((1, 3))
+
+    v_cmd = torch.tensor([1.5])
+    w_cmd = torch.tensor([0.0])
+
+    v_filt, w_filt = filter_admissible_velocities_dwa(v_cmd, w_cmd, sensor, robot, d_margin=0.03, max_lin_acc=2.5)
+
+    # v_safe = sqrt(2 * 2.5 * (0.096 - 0.03)) = sqrt(5.0 * 0.066) = sqrt(0.33) ~ 0.574 m/s
+    assert v_filt[0] < 0.65
+    assert v_filt[0] > 0.50
+    assert torch.isclose(w_filt[0], torch.tensor(0.0))
+
+
+def test_dwa_filter_tight_corridor_and_asymmetric_repulsion():
+    """Valida reducao de velocidade e supressao de varredura angular proximo a parede lateral."""
+    from rl_nav.tasks.nav.mdp.clearance import filter_admissible_velocities_dwa
+
+    sensor = MagicMock()
+    sensor.cfg.max_distance = 4.0
+    robot = MagicMock()
+
+    robot.data.root_pos_w = torch.zeros((1, 3))
+    robot.data.root_quat_w = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
+
+    # Obstaculo a esquerda a 0.245m do centro (folga = 0.245 - 0.215 = 0.030m)
+    hits = torch.full((1, 10, 3), 3.99)
+    hits[0, 0] = torch.tensor([0.0, 0.245, 0.0])
+    sensor.data.ray_hits_w = hits
+    sensor.data.pos_w = torch.zeros((1, 3))
+
+    # Comando tenta acelerar a 1.2 m/s e virar para a esquerda a +1.0 rad/s (em direcao a parede)
+    v_cmd = torch.tensor([1.2])
+    w_cmd = torch.tensor([1.0])
+
+    v_filt, w_filt = filter_admissible_velocities_dwa(v_cmd, w_cmd, sensor, robot)
+
+    # v_filt deve ser reduzido para velocidade de crawling (<= 0.40 m/s)
+    assert v_filt[0] <= 0.40
+    # w_filt virando para esquerda (positivo) deve ser suprimido e corrigido para longe da parede (w < 0)
+    assert w_filt[0] < 0.0
+
+
 
 

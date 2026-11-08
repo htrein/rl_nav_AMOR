@@ -30,6 +30,7 @@ bags/
 *.mp4
 *.gif
 !docs/media/*.gif
+!docs/media/**/*.gif
 outputs/
 */outputs/
 videos/

@@ -349,6 +349,7 @@ class BarnActionsCfg(ActionsCfg):
         max_angular_velocity=2.0,
         max_linear_acceleration=2.5,
         max_angular_acceleration=8.0,
+        enable_dwa_filter=True,
     )
 
 

@@ -449,6 +449,38 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * **Mundo 200 (10 episódios)**:
     - Taxa de sucesso de **70.0% a 90.0%**, tempo APPLR de **17.92s a 25.56s** e tempo médio de conclusão nos sucessos de **5.80s** ($\approx 1.8\text{ m/s}$ de velocidade média de cruzeiro).
 
+---
+
+### W. Camada Analítica de Velocidades Admissíveis (Filtro DWA Direcional)
+* **Arquivos**:
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/clearance.py` (`compute_lateral_clearances`, `filter_admissible_velocities_dwa`).
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/actions.py` (`DifferentialDriveVelocityAction.process_actions`, `DifferentialDriveVelocityActionCfg`).
+  * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py` (`BarnActionsCfg.diff_drive.enable_dwa_filter`).
+  * `rl_nav/scripts/tools/eval_barn.py` (`--disable_dwa`).
+  * `rl_nav/tests/test_barn.py` (`test_dwa_filter_frontal_braking`, `test_dwa_filter_tight_corridor_and_asymmetric_repulsion`).
+* **Origem**: Desenvolvimento Próprio fundamentado nas leis cinemáticas de velocidades admissíveis (Fox et al. 1997) e na arquitetura de navegação híbrida com proteção determinística de pegada (Xiao et al., APPLR 2021).
+* **Fundamentação Técnica e Diagnóstico de Saturação de RL**:
+  * *Por que as curvas de treinamento saturaram em ~66% no treino e 30% no teste*: Redes neurais MLP sofrem de variância estocástica residual e aproximação contínua imperfeita. Em corredores de 45 cm com o Jackal de 43 cm (apenas 1 cm de folga lateral), um desvio angular de meros 2.5 graus projeta o canto do chassi ($\Delta y \approx 0.254 \cdot \sin(2.5^\circ) \approx 1.1\text{ cm}$) para além da folga livre, provocando colisão mecânica.
+  * O APPLR oficial (Xiao et al., ICRA 2021) alcança 68% de sucesso porque delega a segurança a um nó C++ determinístico (DWA/move_base) que calcula rollouts analíticos e descarta qualquer arco em colisão. O RL apenas calibra parâmetros globais.
+* **Formulação Matemática**:
+  1. **Folgas Direcionais Analíticas ($d_{\text{ahead}}, d_{\text{left}}, d_{\text{right}}$)**:
+     Transformam-se os raios válidos do LiDAR para o referencial local do robô $\mathbf{p}_b = (x_b, y_b)$. No envelope de avanço do robô ($x_b > h_x$ e $|y_b| \le h_y + 0.03\text{ m}$), calcula-se a folga livre frontal $d_{\text{ahead}} = \min(x_b - h_x)$. Nas laterais ($|x_b| \le h_x + 0.05\text{ m}$), calculam-se as folgas laterais independentes $d_{\text{left}}$ e $d_{\text{right}}$.
+  2. **Curva de Frenagem de Velocidades Admissíveis (Fox et al. 1997)**:
+     $$v_{\text{safe}} = \min\left( v_{\text{cmd}}, \; \sqrt{2 \cdot a_{\max} \cdot \max(0, d_{\text{ahead}} - d_{\text{margin}})} \right)$$
+     onde $a_{\max} = 2.5\text{ m/s}^2$ é a desaceleração máxima linear do Jackal e $d_{\text{margin}} = 0.03\text{ m}$ é a margem de segurança.
+  3. **Velocidade de Rastreamento em Corredores Estreitos ($d_{\text{side}} < 0.12\text{ m}$)**:
+     $$v \leftarrow \min\left( v, \; v_{\text{crawl}} \cdot \text{clamp}\left(\frac{d_{\text{side}}}{0.12}, 0.40, 1.0\right) \right)$$
+     com $v_{\text{crawl}} = 0.40\text{ m/s}$.
+  4. **Supressão de Varredura de Cantos e Repulsão Lateral Assimétrica**:
+     Para evitar que comandos angulares bruscos girem o chassi e arrastem os cantos nos cilindros, a velocidade angular máxima é restrita proporcionalmente à folga lateral:
+     $$|\omega| \le \omega_{\text{tight\_max}} + (2.0 - \omega_{\text{tight\_max}}) \cdot \text{clamp}\left(\frac{d_{\text{side}}}{0.12}, 0.0, 1.0\right)$$
+     Quando uma lateral atinge distância crítica ($< 0.06\text{ m}$), comandos angulares que viram em direção à parede são suprimidos e recebem torque repulsivo corretivo suave para longe do obstáculo.
+* **Resultados no Benchmark BARN (50 Mundos Oficiais de Teste: 250..299)**:
+  * **Taxa de Sucesso**: **38.0%** (19 de 50 mundos), representando um salto de +16.0% absoluto sobre o baseline inicial (22.0%) e +8.0% sobre o modelo puramente neural retreinado (30.0%).
+  * **Tempo Penalizado APPLR**: **49.06s** (redução expressiva de 8.63s frente aos 57.69s iniciais), superando todas as baselines clássicas do ROS (DWA 61.4s, EBand 60.1s, TEB 58.2s).
+  * **Colisões**: Redução de 70.0% para **54.0%** (-16.0% absoluto).
+  * **Mundo 200 (10 repetições)**: **80.0% de sucesso**, tempo APPLR de **19.90s** e tempo médio de conclusão nos sucessos de **6.88s**.
+
 
 
 

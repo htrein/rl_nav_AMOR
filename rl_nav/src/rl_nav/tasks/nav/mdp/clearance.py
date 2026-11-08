@@ -101,14 +101,17 @@ def compute_projected_footprint_clearance(
     a_b do controlador oficial: o horizonte curto e a comparacao contra a pose atual
     capturam o risco de aproximacao e de varredura da pegada sem inventar esse parametro.
     """
-    ray_hits_w = sensor.data.ray_hits_w.torch
-    sensor_pos_w = sensor.data.pos_w.torch.unsqueeze(1)
+    ray_hits_w = sensor.data.ray_hits_w.torch if hasattr(sensor.data.ray_hits_w, "torch") else sensor.data.ray_hits_w
+    pos_w = sensor.data.pos_w.torch if hasattr(sensor.data.pos_w, "torch") else sensor.data.pos_w
+    sensor_pos_w = pos_w.unsqueeze(1)
     ray_range = torch.norm(ray_hits_w - sensor_pos_w, dim=-1)
     valid = ray_range < (sensor.cfg.max_distance - 0.05)
 
     hits_xy = ray_hits_w[..., :2]
-    robot_pos = robot.data.root_pos_w.torch[:, :2]
-    yaw = math_utils.euler_xyz_from_quat(robot.data.root_quat_w.torch)[2]
+    r_pos = robot.data.root_pos_w.torch if hasattr(robot.data.root_pos_w, "torch") else robot.data.root_pos_w
+    robot_pos = r_pos[:, :2]
+    r_quat = robot.data.root_quat_w.torch if hasattr(robot.data.root_quat_w, "torch") else robot.data.root_quat_w
+    yaw = math_utils.euler_xyz_from_quat(r_quat)[2]
 
     dt = horizon_s / num_samples
     pos_x, pos_y = robot_pos[:, 0], robot_pos[:, 1]
@@ -142,19 +145,15 @@ def compute_projected_footprint_clearance(
     return torch.stack(clearances, dim=-1)
 
 
-def compute_directional_clearances(
+def compute_lateral_clearances(
     sensor: RayCaster,
     robot: Articulation,
     half_length: float = JACKAL_HALF_LENGTH_M,
     half_width: float = JACKAL_HALF_WIDTH_M,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Calcula as folgas direcionais frontal e lateral do robo a partir do LiDAR.
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Calcula as folgas direcionais frontal, lateral esquerda e lateral direita a partir do LiDAR.
 
-    Retorna tupla (d_ahead, d_side) com tensores de shape (num_envs,):
-    - d_ahead: distancia livre em metros diretamente a frente do parachoque frontal
-      no corredor de largura do veiculo. Retorna inf se desimpedido.
-    - d_side: menor folga em metros das paredes laterais ate as bordas esquerda e direita
-      do chassi. Retorna inf se desimpedido.
+    Retorna tupla (d_ahead, d_left, d_right) com tensores de shape (num_envs,).
     """
     ray_hits_w = sensor.data.ray_hits_w.torch if hasattr(sensor.data.ray_hits_w, "torch") else sensor.data.ray_hits_w
     pos_w = sensor.data.pos_w.torch if hasattr(sensor.data.pos_w, "torch") else sensor.data.pos_w
@@ -175,13 +174,94 @@ def compute_directional_clearances(
     y_b = diff_b[..., 1]
 
     # Pontos a frente no corredor frontal do robo
-    is_ahead = valid & (x_b > half_length) & (torch.abs(y_b) <= half_width)
+    is_ahead = valid & (x_b > half_length) & (torch.abs(y_b) <= (half_width + 0.03))
     ahead_dist = torch.where(is_ahead, x_b - half_length, torch.full_like(x_b, float("inf")))
     d_ahead, _ = torch.min(ahead_dist, dim=-1)
 
     # Pontos nas laterais do chassi
-    is_side = valid & (torch.abs(x_b) <= (half_length + 0.05)) & (torch.abs(y_b) > half_width)
-    side_dist = torch.where(is_side, torch.abs(y_b) - half_width, torch.full_like(y_b, float("inf")))
-    d_side, _ = torch.min(side_dist, dim=-1)
+    in_side_x = valid & (torch.abs(x_b) <= (half_length + 0.05))
 
+    is_left = in_side_x & (y_b > half_width)
+    left_dist = torch.where(is_left, y_b - half_width, torch.full_like(y_b, float("inf")))
+    d_left, _ = torch.min(left_dist, dim=-1)
+
+    is_right = in_side_x & (y_b < -half_width)
+    right_dist = torch.where(is_right, -y_b - half_width, torch.full_like(y_b, float("inf")))
+    d_right, _ = torch.min(right_dist, dim=-1)
+
+    return d_ahead, d_left, d_right
+
+
+def compute_directional_clearances(
+    sensor: RayCaster,
+    robot: Articulation,
+    half_length: float = JACKAL_HALF_LENGTH_M,
+    half_width: float = JACKAL_HALF_WIDTH_M,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Calcula as folgas direcionais frontal e lateral do robo a partir do LiDAR.
+
+    Retorna tupla (d_ahead, d_side) com tensores de shape (num_envs,):
+    - d_ahead: distancia livre em metros diretamente a frente do parachoque frontal.
+    - d_side: menor folga em metros das paredes laterais ate as bordas do chassi.
+    """
+    d_ahead, d_left, d_right = compute_lateral_clearances(sensor, robot, half_length, half_width)
+    d_side = torch.minimum(d_left, d_right)
     return d_ahead, d_side
+
+
+def filter_admissible_velocities_dwa(
+    v_cmd: torch.Tensor,
+    w_cmd: torch.Tensor,
+    sensor: RayCaster,
+    robot: Articulation,
+    d_margin: float = 0.03,
+    max_lin_acc: float = 2.5,
+    crawl_vel: float = 0.40,
+    crawl_dist_thresh: float = 0.12,
+    tight_w_max: float = 0.35,
+    half_length: float = JACKAL_HALF_LENGTH_M,
+    half_width: float = JACKAL_HALF_WIDTH_M,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Filtra velocidades comandadas (v, w) para o subespaco de velocidades admissiveis (DWA).
+
+    Embasamento Teorico:
+    - Fox, Burgard & Thrun (1997), 'The Dynamic Window Approach to Collision Avoidance',
+      IEEE Robotics & Automation Magazine: subespaco V_a com frenagem maxima sob a_max.
+    - Xiao et al. (APPLR, ICRA 2021): garantia analitica de descarte de trajetorias em colisao.
+    """
+    d_ahead, d_left, d_right = compute_lateral_clearances(sensor, robot, half_length, half_width)
+    d_side = torch.minimum(d_left, d_right)
+
+    # 1. Distancia de frenagem frontal sob desaceleracao max_lin_acc (Fox et al. 1997)
+    free_ahead = torch.clamp(d_ahead - d_margin, min=0.0)
+    v_stop = torch.sqrt(2.0 * max_lin_acc * free_ahead)
+    v = torch.where(v_cmd > 0.0, torch.minimum(v_cmd, v_stop), v_cmd)
+
+    # 2. Velocidade de navegacao cuidadosa em passagens estreitas
+    is_tight = d_side < crawl_dist_thresh
+    v_crawl_target = crawl_vel * torch.clamp(d_side / max(crawl_dist_thresh, 1e-4), min=0.40, max=1.0)
+    v = torch.where(is_tight & (v > v_crawl_target), v_crawl_target, v)
+
+    # 3. Supressao de varredura de cantos em alta velocidade angular
+    w = w_cmd.clone()
+    w_ratio = torch.clamp(d_side / max(crawl_dist_thresh, 1e-4), min=0.0, max=1.0)
+    w_limit = tight_w_max + (2.0 - tight_w_max) * w_ratio
+    w = torch.clamp(w, min=-w_limit, max=w_limit)
+
+    # 4. Repulsao lateral assimetrica para paredes criticas (< 0.06 m)
+    crit_dist = 0.06
+    left_crit = d_left < crit_dist
+    right_crit = d_right < crit_dist
+
+    bias_left = (crit_dist - d_left) / crit_dist
+    w_left_adj = torch.minimum(w, torch.zeros_like(w)) - 0.20 * bias_left
+    w = torch.where(left_crit & ~right_crit, w_left_adj, w)
+
+    bias_right = (crit_dist - d_right) / crit_dist
+    w_right_adj = torch.maximum(w, torch.zeros_like(w)) + 0.20 * bias_right
+    w = torch.where(right_crit & ~left_crit, w_right_adj, w)
+
+    # 5. Garantia de parada em contato iminente (d_ahead <= d_margin)
+    v = torch.where((d_ahead <= d_margin) & (v > 0.0), torch.zeros_like(v), v)
+
+    return v, w

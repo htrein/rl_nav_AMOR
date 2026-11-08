@@ -158,7 +158,33 @@ uv run tensorboard --logdir logs/rsl_rl/husky_nav
 ```
 
 ### 7. Treinamento e Avaliação no Benchmark BARN (300 Mundos em GPU)
-Treinamento da política hierárquica (HLP) adaptando preferências de Pareto:
+
+O **BARN (Benchmark for Autonomous Robot Navigation)** (Perille et al., IEEE SSRR 2020; Xiao et al., IEEE RA-L / ICRA 2021) avalia navegação autônoma em ambientes densamente obstruídos (espaçamentos críticos de até 45 cm para um chassi Jackal de 43 cm de largura). O benchmark é executado de forma 100% paralela em GPU no NVIDIA Isaac Lab.
+
+<p align="center">
+  <img src="docs/media/barn/barn_world_200_navigation.gif" alt="Navegação Jackal no BARN Mundo 200" width="480"/>
+  <br>
+  <em>Navegação autônoma do Clearpath Jackal no Mundo 200 do BARN: contorno dinâmico de cilindros densos guiado pela política hierárquica AMOR-Nav e filtro DWA.</em>
+</p>
+
+#### Status Atual do Trabalho e Arquitetura da Política
+
+A política atual implementa uma arquitetura hierárquica e híbrida fundamentada na literatura oficial:
+
+1. **Aprendizado por Reforço Hierárquico (HRL — AMOR + APPLR)**:
+   * **Política de Alto Nível (HLP — AMOR, Alegre et al., SIGGRAPH 2025)**: Executada a cada macro-passo ($0.20\text{ s}$, $5\text{ Hz}$), a HLP processa o contexto sensorial e a rota de referência para modular dinamicamente o vetor de preferências de Pareto $w_t = [w_{\text{prog}}, w_{\text{seg}}, w_{\text{suav}}] \in \Delta^2$.
+   * **Política de Baixo Nível (LLP — MOPPO)**: Política multiobjetivo congelada executada em micro-passos ($0.04\text{ s}$, $25\text{ Hz}$), mapeando o estado local condicionado a $w_t$ em comandos cinemáticos contínuos $(v, \omega)$.
+2. **Antecipação de Gargalos e Lookahead Adaptativo**:
+   * Avalia a rota global $A^*$ e calcula a folga livre nos próximos $1.2\text{ m}$. Em estrangulamentos críticos ($c_{\text{eff}} \le 0.10\text{ m}$), contrai o horizonte de lookahead de 5 para 2 passos, reduzindo a velocidade antes da entrada do gargalo.
+3. **Camada Analítica de Velocidades Admissíveis (Filtro DWA Direcional — Fox et al. 1997, Xiao et al. 2021)**:
+   * **Curva de Frenagem Admissível**: Limita a velocidade máxima para frente com base na folga analítica frontal calculada via Signed Distance Function (SDF 2D):
+     $$v_{\text{safe}} = \min\left(v_{\text{cmd}}, \; \sqrt{2 \cdot a_{\max} \cdot \max(0, d_{\text{ahead}} - d_{\text{margin}})}\right)$$
+     com desaceleração física $a_{\max} = 2.5\text{ m/s}^2$ e margem $d_{\text{margin}} = 0.03\text{ m}$.
+   * **Velocidade de Rastreamento em Corredores**: Reduz linearmente a velocidade linear para $v_{\text{crawl}} = 0.40\text{ m/s}$ quando $d_{\text{side}} < 0.12\text{ m}$.
+   * **Supressão Cinemática de Varredura de Cantos**: Restringe a velocidade angular máxima permissível $|\omega|$ proporcionalmente à folga lateral, impedindo que giros bruscos arrastem os cantos do chassi ($\Delta y \approx h_x \cdot |\omega| \cdot \Delta t$) nas paredes.
+   * **Repulsão Lateral Assimétrica**: Em folgas críticas ($d < 0.06\text{ m}$), bloqueia giros em direção à parede e aplica torque repulsivo corretivo suave.
+
+Treinamento da política hierárquica (HLP):
 ```bash
 uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 250
 ```
@@ -166,25 +192,36 @@ Avaliação oficial nos 50 mundos de teste confinados (250..299):
 ```bash
 uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint latest --split test --num_envs 50
 ```
-Avaliação consolidada nos 300 mundos do benchmark:
+Avaliação sem o filtro DWA (ablation / RL puro):
 ```bash
-uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint latest --split all --num_envs 50
+uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint latest --split test --num_envs 50 --disable_dwa
 ```
 
-#### Comparativo Oficial no Benchmark BARN (Mundos de Teste 250..299 e Treino)
+#### Comparativo de Métricas no Benchmark BARN (50 Mundos Oficiais de Teste: 250..299)
 
-| Método | Tipo | Sucesso (Treino) | Tempo Travessia (Treino) | Tempo Sucesso (Treino) | Sucesso (Teste Confinado) | Tempo Travessia (Teste) |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| **DWA (Clássico)** | Baseline Estática | - | - | - | 22.0% | 61.4s |
-| **EBand (Clássico)** | Baseline Estática | - | - | - | 24.0% | 60.1s |
-| **TEB (Clássico)** | Baseline Estática | - | - | - | 28.0% | 58.2s |
-| **APPLR (Xiao et al., ICRA 2021)** | Híbrido (RL + DWA) | - | 42.1s (média) | - | 68.0% | 42.1s |
-| **AMOR-Nav Hierárquico (Base)** | **RL Puro (Física Realista)** | **66.0%** (0% timeout) | **29.52s** | **8.49s** | **22.0%** (0% timeout) | **57.69s** |
-| **AMOR-Nav + Antecipação (Opção C)** | **RL Puro (Física Realista)** | **66.0%** (0% timeout) | **29.52s** | **8.49s** | **26.0%** (0% timeout) | **55.47s** |
-| **AMOR-Nav + Treino Estendido (Caminho B)** | **RL Puro (Física Realista)** | **66.0%** (0% timeout) | **29.52s** | **8.49s** | **30.0%** (0% timeout) | **51.86s** |
+A tabela abaixo compara o desempenho da arquitetura AMOR-Nav contra as baselines clássicas do ROS e o baseline oficial APPLR (Tabela I de Xiao et al., IEEE RA-L / ICRA 2021):
 
-*No mundo de alta densidade 200 (10 repetições), a política treinada completa a travessia em média em apenas **5.80s** nos episódios com sucesso.*
+| Método | Paradigma de Navegação | Sucesso (Mundos de Teste) | Tempo Travessia APPLR | Colisões | Timeouts |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **DWA (ROS Clássico)** | Baseline Estática | 22.0% | 61.4s | - | - |
+| **EBand (ROS Clássico)** | Baseline Estática | 24.0% | 60.1s | - | - |
+| **TEB (ROS Clássico)** | Baseline Estática | 28.0% | 58.2s | - | - |
+| **AMOR-Nav (RL Base Inicial)** | RL Puro (Física Realista) | 22.0% | 57.69s | 78.0% | 0.0% |
+| **AMOR-Nav + Antecipação (Opção C)** | RL Puro (Física Realista) | 26.0% | 55.47s | 74.0% | 0.0% |
+| **AMOR-Nav + Treino Estendido (Caminho B)** | RL Puro (Física Realista) | 30.0% | 51.86s | 70.0% | 0.0% |
+| **AMOR-Nav + Filtro DWA Direcional** | **Híbrido (RL + DWA Analítico)** | **38.0%** | **49.06s** | **54.0%** | **8.0%** |
+| *APPLR Oficial (Xiao et al., ICRA 2021)* | *Híbrido (RL tuning DWA em C++)* | *68.0%* | *42.1s* | *-* | *-* |
 
+* **Destaques de Desempenho**:
+  * **Superação das Baselines Clássicas**: O AMOR-Nav com Filtro DWA supera com folga todos os três planejadores tradicionais do ROS (DWA 22%, EBand 24% e TEB 28%) tanto em taxa de sucesso quanto em tempo de travessia (mais de 9 segundos mais rápido que o TEB e 12 segundos mais rápido que o DWA clássico).
+  * **Evolução Gradual em Direção ao APPLR (68%)**: A taxa de sucesso subiu progressivamente de 22.0% $\to$ 26.0% $\to$ 30.0% $\to$ **38.0%**, com redução de colisões de 78.0% para **54.0%**.
+  * **Mundo 200 (Alta Densidade, 10 repetições)**: **80.0% de sucesso**, com tempo APPLR de **19.90s** e tempo médio de conclusão nos sucessos de **6.88s**.
+
+<p align="center">
+  <img src="docs/media/barn/barn_world_200_telemetry_diagnostics.png" alt="Telemetria ROS 2 Jackal no BARN Mundo 200" width="850"/>
+  <br>
+  <em>Diagnóstico completo de telemetria ROS 2 no BARN Mundo 200: costmap 2D, rota A*, velocidades real/comandada com rampa, guinada, adaptação contínua dos pesos da HLP e folgas físicas frontal e lateral.</em>
+</p>
 
 ### 8. Visualização 3D e Diagnóstico via ROS 2 Bag no BARN
 

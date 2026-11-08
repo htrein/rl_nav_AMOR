@@ -45,6 +45,7 @@ parser.add_argument("--world_end", type=int, default=None, help="Sobrescreve o i
 parser.add_argument("--runs_per_world", type=int, default=1, help="Quantidade de episodios avaliados por mundo BARN")
 parser.add_argument("--preference", type=float, nargs=3, default=[0.3333, 0.3333, 0.3334], help="Vetor de preferencias w = [w0, w1, w2] para MOPPO")
 parser.add_argument("--collision_threshold", type=float, default=0.00, help="Limiar de folga minima do chassi em metros para considerar colisao (0.00 = contato fisico real)")
+parser.add_argument("--disable_dwa", action="store_true", help="Desativa a camada analitica de velocidades admissiveis (DWA).")
 parser.add_argument("--output_dir", type=str, default="logs/barn_eval", help="Diretorio para salvar relatorios CSV e JSON")
 AppLauncher.add_app_launcher_args(parser)
 
@@ -133,6 +134,12 @@ def main() -> None:
     env_cfg.sim.physics = BarnPhysicsCfg().newton_mjwarp
     env_cfg.events.reset_robot.params["pose_range"] = {"x": (0.0, 0.0), "y": (0.0, 0.0), "yaw": (0.0, 0.0)}
     env_cfg.terminations.collision.params["collision_threshold"] = args_cli.collision_threshold
+
+    if args_cli.disable_dwa:
+        if hasattr(env_cfg.actions, "diff_drive"):
+            env_cfg.actions.diff_drive.enable_dwa_filter = False
+        if hasattr(env_cfg, "diff_drive_cfg"):
+            env_cfg.diff_drive_cfg.enable_dwa_filter = False
 
     if is_hlp:
         env = JackalBarnHLPEnv(cfg=env_cfg)
