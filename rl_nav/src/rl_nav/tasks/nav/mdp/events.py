@@ -159,6 +159,13 @@ def reset_barn_world(
     local_positions = dataset.cylinder_positions_local[world_ids]
     world_positions = local_positions + env.scene.env_origins[resolved_env_ids].unsqueeze(1)
 
+    if hasattr(env, "_active_global_paths") and isinstance(env._active_global_paths, torch.Tensor):
+        env._active_global_paths[resolved_env_ids] = dataset.reference_paths_local[world_ids]
+    if hasattr(env, "_barn_stall_duration_s") and isinstance(env._barn_stall_duration_s, torch.Tensor):
+        env._barn_stall_duration_s[resolved_env_ids] = 0.0
+    if hasattr(env, "_barn_replan_timer_s") and isinstance(env._barn_replan_timer_s, torch.Tensor):
+        env._barn_replan_timer_s[resolved_env_ids] = 0.0
+
     if isinstance(getattr(env, "_barn_shape_transform", None), torch.Tensor):
         shape_tf = env._barn_shape_transform
         shape_indices = env._barn_shape_indices

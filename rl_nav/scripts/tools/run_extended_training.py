@@ -97,11 +97,11 @@ def main():
     parser = argparse.ArgumentParser(
         description="Treinamento estendido sequencial de RL Puro (LLP MOPPO + HLP AMOR) e avaliacao no BARN."
     )
-    parser.add_argument("--llp-iterations", type=int, default=2000, help="Iteracoes adicionais para LLP MOPPO")
+    parser.add_argument("--llp-iterations", type=int, default=1500, help="Iteracoes adicionais para LLP MOPPO")
     parser.add_argument(
         "--llp-checkpoint",
         type=str,
-        default="logs/rsl_rl/jackal_barn_moppo/2026-11-05_18-21-29/model_3498.pt",
+        default="logs/rsl_rl/jackal_barn_moppo/2026-11-08_16-32-04/model_5497.pt",
         help="Checkpoint base da LLP para fine-tuning",
     )
     parser.add_argument("--llp-num-envs", type=int, default=128, help="Ambientes paralelos para treino da LLP")
@@ -109,7 +109,7 @@ def main():
     parser.add_argument(
         "--hlp-checkpoint",
         type=str,
-        default="logs/rsl_rl/jackal_barn_hlp/2026-11-05_18-36-06/model_499.pt",
+        default="logs/rsl_rl/jackal_barn_hlp/2026-11-08_17-11-35/model_1998.pt",
         help="Checkpoint base da HLP para fine-tuning",
     )
     parser.add_argument("--hlp-num-envs", type=int, default=64, help="Ambientes paralelos para treino da HLP")

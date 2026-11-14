@@ -150,10 +150,11 @@ def compute_lateral_clearances(
     robot: Articulation,
     half_length: float = JACKAL_HALF_LENGTH_M,
     half_width: float = JACKAL_HALF_WIDTH_M,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Calcula as folgas direcionais frontal, lateral esquerda e lateral direita a partir do LiDAR.
+    return_rear: bool = False,
+) -> tuple[torch.Tensor, ...]:
+    """Calcula as folgas direcionais frontal, lateral esquerda, lateral direita e opcionalmente traseira.
 
-    Retorna tupla (d_ahead, d_left, d_right) com tensores de shape (num_envs,).
+    Retorna tupla (d_ahead, d_left, d_right) ou (d_ahead, d_left, d_right, d_rear) com tensores de shape (num_envs,).
     """
     ray_hits_w = sensor.data.ray_hits_w.torch if hasattr(sensor.data.ray_hits_w, "torch") else sensor.data.ray_hits_w
     pos_w = sensor.data.pos_w.torch if hasattr(sensor.data.pos_w, "torch") else sensor.data.pos_w
@@ -188,6 +189,12 @@ def compute_lateral_clearances(
     is_right = in_side_x & (y_b < -half_width)
     right_dist = torch.where(is_right, -y_b - half_width, torch.full_like(y_b, float("inf")))
     d_right, _ = torch.min(right_dist, dim=-1)
+
+    if return_rear:
+        is_rear = valid & (x_b < -half_length) & (torch.abs(y_b) <= (half_width + 0.03))
+        rear_dist = torch.where(is_rear, -x_b - half_length, torch.full_like(x_b, float("inf")))
+        d_rear, _ = torch.min(rear_dist, dim=-1)
+        return d_ahead, d_left, d_right, d_rear
 
     return d_ahead, d_left, d_right
 
@@ -229,13 +236,20 @@ def filter_admissible_velocities_dwa(
       IEEE Robotics & Automation Magazine: subespaco V_a com frenagem maxima sob a_max.
     - Xiao et al. (APPLR, ICRA 2021): garantia analitica de descarte de trajetorias em colisao.
     """
-    d_ahead, d_left, d_right = compute_lateral_clearances(sensor, robot, half_length, half_width)
+    d_ahead, d_left, d_right, d_rear = compute_lateral_clearances(
+        sensor, robot, half_length, half_width, return_rear=True
+    )
     d_side = torch.minimum(d_left, d_right)
 
     # 1. Distancia de frenagem frontal sob desaceleracao max_lin_acc (Fox et al. 1997)
     free_ahead = torch.clamp(d_ahead - d_margin, min=0.0)
     v_stop = torch.sqrt(2.0 * max_lin_acc * free_ahead)
     v = torch.where(v_cmd > 0.0, torch.minimum(v_cmd, v_stop), v_cmd)
+
+    # 1b. Distancia de frenagem traseira sob desaceleracao max_lin_acc para marcha a re
+    free_rear = torch.clamp(d_rear - d_margin, min=0.0)
+    v_stop_rear = -torch.sqrt(2.0 * max_lin_acc * free_rear)
+    v = torch.where(v < 0.0, torch.maximum(v, v_stop_rear), v)
 
     # 2. Velocidade de navegacao cuidadosa em passagens estreitas
     is_tight = d_side < crawl_dist_thresh
@@ -261,7 +275,8 @@ def filter_admissible_velocities_dwa(
     w_right_adj = torch.maximum(w, torch.zeros_like(w)) + 0.20 * bias_right
     w = torch.where(right_crit & ~left_crit, w_right_adj, w)
 
-    # 5. Garantia de parada em contato iminente (d_ahead <= d_margin)
+    # 5. Garantia de parada em contato iminente (d_ahead <= d_margin a frente; d_rear <= d_margin atras)
     v = torch.where((d_ahead <= d_margin) & (v > 0.0), torch.zeros_like(v), v)
+    v = torch.where((d_rear <= d_margin) & (v < 0.0), torch.zeros_like(v), v)
 
     return v, w

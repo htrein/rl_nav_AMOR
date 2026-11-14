@@ -129,6 +129,7 @@ def main():
     sys.stdout.flush()
 
     running = True
+    last_hlp_pref = [0.333, 0.333, 0.333]
 
     def sig_handler(sig, frame):
         nonlocal running
@@ -176,10 +177,13 @@ def main():
             # 3. Preferencia de Pareto HLP [w_vel, w_seg, w_suav]
             if "hlp_preference" in msg_dict:
                 pw = msg_dict["hlp_preference"]
+                last_hlp_pref[0] = float(pw[0])
+                last_hlp_pref[1] = float(pw[1])
+                last_hlp_pref[2] = float(pw[2])
                 pref_msg = Vector3()
-                pref_msg.x = float(pw[0])
-                pref_msg.y = float(pw[1])
-                pref_msg.z = float(pw[2])
+                pref_msg.x = last_hlp_pref[0]
+                pref_msg.y = last_hlp_pref[1]
+                pref_msg.z = last_hlp_pref[2]
                 pub_hlp_pref.publish(pref_msg)
 
             # 4. Odometry & TF
@@ -240,7 +244,7 @@ def main():
                         path_msg.poses.pop(0)
                     pub_path.publish(path_msg)
 
-                # Marcador 3D do Clearpath Jackal (0.508m x 0.430m x 0.250m)
+                # Marcador 3D do Clearpath Jackal com coloracao dinamica por peso dominante da HLP
                 marker = Marker()
                 marker.header.stamp = stamp
                 marker.header.frame_id = "base_link"
@@ -255,11 +259,31 @@ def main():
                 marker.scale.x = 0.508
                 marker.scale.y = 0.430
                 marker.scale.z = 0.250
-                marker.color.r = 0.15
-                marker.color.g = 0.15
-                marker.color.b = 0.15
+                # Vermelho = Seguro, Azul = Progresso, Verde = Suavidade
+                marker.color.r = float(0.15 + 0.85 * last_hlp_pref[1])
+                marker.color.g = float(0.15 + 0.85 * last_hlp_pref[2])
+                marker.color.b = float(0.15 + 0.85 * last_hlp_pref[0])
                 marker.color.a = 0.95
                 pub_marker.publish(marker)
+
+                # Marcador de Texto 3D com a telemetria da HLP flutuando sobre o chassi
+                text_marker = Marker()
+                text_marker.header.stamp = stamp
+                text_marker.header.frame_id = "base_link"
+                text_marker.ns = "jackal_hlp_text"
+                text_marker.id = 1
+                text_marker.type = Marker.TEXT_VIEW_FACING
+                text_marker.action = Marker.ADD
+                text_marker.pose.position.x = 0.0
+                text_marker.pose.position.y = 0.0
+                text_marker.pose.position.z = 0.48
+                text_marker.scale.z = 0.16
+                text_marker.color.r = 1.0
+                text_marker.color.g = 1.0
+                text_marker.color.b = 1.0
+                text_marker.color.a = 1.0
+                text_marker.text = f"HLP: Prog:{last_hlp_pref[0]*100:.0f}%  Safe:{last_hlp_pref[1]*100:.0f}%  Smooth:{last_hlp_pref[2]*100:.0f}%"
+                pub_marker.publish(text_marker)
 
             # 5. LaserScan (720 feixes, 4.0m max_range)
             if "scan" in msg_dict:

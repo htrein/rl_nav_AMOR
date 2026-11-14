@@ -210,6 +210,35 @@ def test_lidar_distances_capping_and_step():
     assert torch.allclose(obs_capped, torch.full((2, 720), 1.0))
 
 
+def test_lidar_distances_subtract_footprint():
+    """Valida a conversao de raios do LiDAR para folga ate a borda retangular do chassi (Zhang et al., RA-L 2025)."""
+    from rl_nav.tasks.nav.mdp.observations import lidar_distances
+
+    env = MagicMock()
+    sensor = MagicMock()
+    sensor.cfg.max_distance = 4.0
+    # 3 raios: frente (0.50m, 0.0m), esquerda (0.0m, 0.35m) e sem retorno (3.99m, 0.0m)
+    ray_hits = torch.tensor([[[0.50, 0.0, 0.0], [0.0, 0.35, 0.0], [3.99, 0.0, 0.0]]], dtype=torch.float32)
+    sensor.data.ray_hits_w = ray_hits
+    sensor.data.pos_w = torch.zeros((1, 3))
+    env.scene.sensors = {"lidar": sensor}
+
+    robot = MagicMock()
+    robot.data.root_pos_w = torch.zeros((1, 3))
+    robot.data.root_quat_w = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
+    env.scene.keys.return_value = ["robot"]
+    env.scene.__getitem__.side_effect = lambda k: robot if k == "robot" else None
+
+    obs = lidar_distances(env, max_range=2.0, normalize=False, subtract_footprint=True)
+    assert obs.shape == (1, 3)
+    # Frente: 0.50 - 0.254 = 0.246 m
+    assert torch.isclose(obs[0, 0], torch.tensor(0.50 - 0.254), atol=1e-4)
+    # Lateral esquerda: 0.35 - 0.215 = 0.135 m
+    assert torch.isclose(obs[0, 1], torch.tensor(0.35 - 0.215), atol=1e-4)
+    # Raio sem impacto valido (>= max_distance - 0.05) truncado em max_range = 2.0 m
+    assert torch.isclose(obs[0, 2], torch.tensor(2.0), atol=1e-4)
+
+
 def test_directional_clearances_180_rays():
     """Valida calculo de folga direcional frontal e lateral com resolucao de 180 raios."""
     from rl_nav.tasks.nav.mdp.clearance import compute_directional_clearances
@@ -331,6 +360,69 @@ def test_dwa_filter_tight_corridor_and_asymmetric_repulsion():
     assert v_filt[0] <= 0.40
     # w_filt virando para esquerda (positivo) deve ser suprimido e corrigido para longe da parede (w < 0)
     assert w_filt[0] < 0.0
+
+
+def test_recovery_behavior_backup_on_stall():
+    """Valida disparo de marcha a re quando o robo estagna proximo a um obstaculo frontal."""
+    from rl_nav.tasks.nav.mdp.actions import DifferentialDriveVelocityAction, DifferentialDriveVelocityActionCfg
+
+    cfg = DifferentialDriveVelocityActionCfg(
+        asset_name="robot",
+        wheel_left_joint_name="left",
+        wheel_right_joint_name="right",
+        wheel_radius=0.098,
+        wheel_base=0.3755,
+        min_linear_velocity=0.10,
+        max_linear_velocity=2.0,
+        max_angular_velocity=2.0,
+        max_linear_acceleration=2.5,
+        enable_dwa_filter=True,
+        enable_recovery=True,
+        recovery_stall_thresh_s=0.2,
+        recovery_backup_duration_s=0.8,
+        recovery_backup_vel=-0.25,
+    )
+
+    env = MagicMock()
+    env.device = "cpu"
+    env.num_envs = 1
+    env.step_dt = 0.05
+    sensor = MagicMock()
+    sensor.cfg.max_distance = 4.0
+    # Obstaculo a 0.28m a frente (folga frontal = 0.28 - 0.254 = 0.026m <= d_margin)
+    hits = torch.full((1, 10, 3), 3.99)
+    hits[0, 0] = torch.tensor([0.28, 0.0, 0.0])
+    sensor.data.ray_hits_w = hits
+    sensor.data.pos_w = torch.zeros((1, 3))
+    env.scene.sensors = {"lidar": sensor}
+
+    robot = MagicMock()
+    robot.device = "cpu"
+    robot.num_envs = 1
+    robot.find_joints = MagicMock(side_effect=[([0], ["left"]), ([1], ["right"])])
+    robot.data.root_pos_w = torch.zeros((1, 3))
+    robot.data.root_quat_w = torch.tensor([[0.0, 0.0, 0.0, 1.0]])
+    env.scene.__getitem__.return_value = robot
+
+    action_term = DifferentialDriveVelocityAction(cfg, env)
+
+    # Inicialmente comanda avanço
+    actions = torch.tensor([[1.0, 0.0]])
+
+    # Passos de estagnacao (< stall_thresh)
+    for _ in range(3):
+        action_term.process_actions(actions)
+        # v deve ser 0.0 devido a parada de seguranca frontal
+        assert action_term.processed_actions[0, 0] >= 0.0
+
+    # Passos suficientes para exceder o stall_thresh (0.2s = 4 passos de 0.05s)
+    for _ in range(3):
+        action_term.process_actions(actions)
+
+    # Apos estagnacao exceder stall_thresh, a marcha a re deve estar engatada (v < 0)
+    assert action_term.processed_actions[0, 0] < 0.0
+    assert torch.isclose(action_term.processed_actions[0, 0], torch.tensor(-0.25), atol=0.05)
+
 
 
 

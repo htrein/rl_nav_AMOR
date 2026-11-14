@@ -59,6 +59,10 @@ class DifferentialDriveVelocityAction(ActionTerm):
         self.max_lin_acc = getattr(self.cfg, "max_linear_acceleration", None)
         self.max_ang_acc = getattr(self.cfg, "max_angular_acceleration", None)
 
+        self._recovery_timer = torch.zeros(self.num_envs, device=self.device)
+        self._stall_timer = torch.zeros(self.num_envs, device=self.device)
+        self._recovery_yaw_bias = torch.zeros(self.num_envs, device=self.device)
+
     @property
     def action_dim(self) -> int:
         return 2
@@ -89,9 +93,10 @@ class DifferentialDriveVelocityAction(ActionTerm):
                 and hasattr(self._env.scene, "sensors")
                 and sensor_name in self._env.scene.sensors
             ):
-                from rl_nav.tasks.nav.mdp.clearance import filter_admissible_velocities_dwa
+                from rl_nav.tasks.nav.mdp.clearance import compute_lateral_clearances, filter_admissible_velocities_dwa
 
                 sensor = self._env.scene.sensors[sensor_name]
+                d_ahead, d_left, d_right = compute_lateral_clearances(sensor, self._asset)
                 v, w = filter_admissible_velocities_dwa(
                     v_cmd=v,
                     w_cmd=w,
@@ -104,6 +109,59 @@ class DifferentialDriveVelocityAction(ActionTerm):
                     tight_w_max=getattr(self.cfg, "dwa_tight_w_max", 0.35),
                 )
 
+                # Comportamento de Recuperacao (Backup / Marcha a Re ao estagnar contra obstaculo)
+                if getattr(self.cfg, "enable_recovery", True):
+                    dt = getattr(self._env, "step_dt", 0.04)
+                    if not isinstance(dt, (int, float)):
+                        dt = 0.04
+
+                    # Estagnado se a velocidade admissivel for nula ou muito baixa E obstaculo proximo a frente
+                    stall_thresh = getattr(self.cfg, "recovery_stall_thresh_s", 0.5)
+                    stall_cond = (v.abs() <= 0.05) & (d_ahead <= 0.12)
+                    self._stall_timer = torch.where(
+                        stall_cond, self._stall_timer + dt, torch.zeros_like(self._stall_timer)
+                    )
+
+                    # Dispara recuperacao ao exceder o limiar de estagnacao
+                    trigger_recovery = (self._stall_timer >= stall_thresh) & (self._recovery_timer <= 0.0)
+                    backup_duration = getattr(self.cfg, "recovery_backup_duration_s", 0.8)
+                    self._recovery_timer = torch.where(
+                        trigger_recovery, torch.full_like(self._recovery_timer, backup_duration), self._recovery_timer
+                    )
+
+                    # Bias angular: orienta as rodas para o lado com maior folga lateral com giro incisivo
+                    closer_left = d_left < d_right
+                    new_yaw_bias = torch.where(closer_left, -0.8, 0.8)
+                    self._recovery_yaw_bias = torch.where(trigger_recovery, new_yaw_bias, self._recovery_yaw_bias)
+
+                    # Execucao da marcha a re quando em recuperacao
+                    in_recovery = self._recovery_timer > 0.0
+                    if torch.any(in_recovery):
+                        self._recovery_timer = torch.clamp(self._recovery_timer - dt, min=0.0)
+                        rev_vel = getattr(self.cfg, "recovery_backup_vel", -0.25)
+                        v_rec = torch.where(in_recovery, torch.full_like(v, rev_vel), v)
+                        w_rec = torch.where(in_recovery, self._recovery_yaw_bias, w)
+
+                        v, w = filter_admissible_velocities_dwa(
+                            v_cmd=v_rec,
+                            w_cmd=w_rec,
+                            sensor=sensor,
+                            robot=self._asset,
+                            d_margin=getattr(self.cfg, "dwa_margin_m", 0.03),
+                            max_lin_acc=getattr(self.cfg, "max_linear_acceleration", 2.5) or 2.5,
+                        )
+
+                        can_exit = in_recovery & (d_ahead > 0.50) & (self._recovery_timer < (backup_duration - 0.8))
+                        exiting = can_exit | (in_recovery & (self._recovery_timer <= 0.0))
+                        self._recovery_timer = torch.where(can_exit, torch.zeros_like(self._recovery_timer), self._recovery_timer)
+                        self._stall_timer = torch.where(in_recovery, torch.zeros_like(self._stall_timer), self._stall_timer)
+
+                        if hasattr(self._env, "_barn_stall_duration_s") and isinstance(self._env._barn_stall_duration_s, torch.Tensor):
+                            self._env._barn_stall_duration_s = torch.where(
+                                exiting, torch.full_like(self._env._barn_stall_duration_s, 1.0), self._env._barn_stall_duration_s
+                            )
+
+
         # Rampa de aceleracao / Rate limiter (elimina trancos e freiadas brutais instantaneas)
         max_lin_acc = getattr(self, "max_lin_acc", getattr(self.cfg, "max_linear_acceleration", 2.5))
         max_ang_acc = getattr(self, "max_ang_acc", getattr(self.cfg, "max_angular_acceleration", 4.0))
@@ -113,7 +171,9 @@ class DifferentialDriveVelocityAction(ActionTerm):
         if max_lin_acc is not None and max_lin_acc > 0.0:
             max_dv = max_lin_acc * dt
             prev_v = self._processed_actions[:, 0]
-            v = torch.clamp(v, min=prev_v - max_dv, max=prev_v + max_dv)
+            acc_up = torch.where(prev_v < 0.0, 3.0 * max_dv, max_dv)
+            acc_down = torch.where(prev_v > 0.0, 3.0 * max_dv, max_dv)
+            v = torch.clamp(v, min=prev_v - acc_down, max=prev_v + acc_up)
 
         if max_ang_acc is not None and max_ang_acc > 0.0:
             max_dw = max_ang_acc * dt
@@ -143,10 +203,16 @@ class DifferentialDriveVelocityAction(ActionTerm):
             self._raw_actions.zero_()
             self._processed_actions.zero_()
             self._wheel_vel_targets.zero_()
+            self._recovery_timer.zero_()
+            self._stall_timer.zero_()
+            self._recovery_yaw_bias.zero_()
         else:
             self._raw_actions[env_ids] = 0.0
             self._processed_actions[env_ids] = 0.0
             self._wheel_vel_targets[env_ids] = 0.0
+            self._recovery_timer[env_ids] = 0.0
+            self._stall_timer[env_ids] = 0.0
+            self._recovery_yaw_bias[env_ids] = 0.0
 
 
 @configclass
@@ -202,6 +268,18 @@ class DifferentialDriveVelocityActionCfg(ActionTermCfg):
 
     dwa_sensor_name: str = "lidar"
     """Nome do sensor LiDAR na InteractiveScene."""
+
+    enable_recovery: bool = True
+    """Se True, executa manobra de recuo / marcha a re ao detectar estagnacao contra obstaculo."""
+
+    recovery_stall_thresh_s: float = 0.5
+    """Tempo de estagnacao com obstaculo a frente necessario para disparar a recuperacao (s)."""
+
+    recovery_backup_duration_s: float = 1.8
+    """Duracao maxima da manobra de marcha a re em segundos."""
+
+    recovery_backup_vel: float = -0.25
+    """Velocidade linear da marcha a re em m/s."""
 
 
 class HLPPreferenceAction(ActionTerm):

@@ -209,13 +209,21 @@ A tabela abaixo compara o desempenho da arquitetura AMOR-Nav contra as baselines
 | **AMOR-Nav (RL Base Inicial)** | RL Puro (Física Realista) | 22.0% | 57.69s | 78.0% | 0.0% |
 | **AMOR-Nav + Antecipação (Opção C)** | RL Puro (Física Realista) | 26.0% | 55.47s | 74.0% | 0.0% |
 | **AMOR-Nav + Treino Estendido (Caminho B)** | RL Puro (Física Realista) | 30.0% | 51.86s | 70.0% | 0.0% |
-| **AMOR-Nav + Filtro DWA Direcional** | **Híbrido (RL + DWA Analítico)** | **38.0%** | **49.06s** | **54.0%** | **8.0%** |
+| **AMOR-Nav + DWA Zero-Shot** | Híbrido (RL + DWA Analítico) | 38.0% | 49.06s | 54.0% | 8.0% |
+| **AMOR-Nav + Retreino DWA no Loop** | Híbrido (RL Retreinado com DWA) | 40.0% | 47.84s | 56.0% | 4.0% |
+| **AMOR-Nav + Curvatura + Recovery** | **RL com Antecipação Geométrica** | **46.0%** | **44.88s** | **44.0%** | **10.0%** |
 | *APPLR Oficial (Xiao et al., ICRA 2021)* | *Híbrido (RL tuning DWA em C++)* | *68.0%* | *42.1s* | *-* | *-* |
 
 * **Destaques de Desempenho**:
-  * **Superação das Baselines Clássicas**: O AMOR-Nav com Filtro DWA supera com folga todos os três planejadores tradicionais do ROS (DWA 22%, EBand 24% e TEB 28%) tanto em taxa de sucesso quanto em tempo de travessia (mais de 9 segundos mais rápido que o TEB e 12 segundos mais rápido que o DWA clássico).
-  * **Evolução Gradual em Direção ao APPLR (68%)**: A taxa de sucesso subiu progressivamente de 22.0% $\to$ 26.0% $\to$ 30.0% $\to$ **38.0%**, com redução de colisões de 78.0% para **54.0%**.
-  * **Mundo 200 (Alta Densidade, 10 repetições)**: **80.0% de sucesso**, com tempo APPLR de **19.90s** e tempo médio de conclusão nos sucessos de **6.88s**.
+  * **Superação Ampla das Baselines Clássicas**: O AMOR-Nav supera expressivamente os três planejadores tradicionais do ROS (DWA 22%, EBand 24% e TEB 28%) tanto em taxa de sucesso (46% vs 28%) quanto em tempo de travessia (mais de 13 segundos mais rápido que o TEB e 16.5 segundos mais rápido que o DWA clássico).
+  * **Aproximação Estrita do APPLR (68% / 42.1s)**: A taxa de sucesso subiu progressivamente de 22.0% $\to$ 26.0% $\to$ 30.0% $\to$ 38.0% $\to$ 40.0% $\to$ **46.0%**, com tempo APPLR caindo para **44.88s** (a meros $2.7\text{ s}$ do APPLR oficial de $42.1\text{ s}$) e a menor taxa de colisão de todo o projeto: **44.0%** (redução de 34% absolutos em relação à baseline inicial de 78%).
+  * **Mundo 200 (Desafio Extremo de Alta Densidade, 10 repetições)**: **100.0% de sucesso** (10 de 10 tentativas), **0.0% colisões**, **0.0% timeouts** e travessia em tempo recorde de **6.82s**.
+
+<p align="center">
+  <img src="docs/media/barn/amor_adaptive_weights_barn.png" alt="Figura 8 Adaptada AMOR-Nav no BARN Mundo 200" width="850"/>
+  <br>
+  <em>Visualização no estilo da Figura 8 do artigo AMOR (Alegre et al., ACM TOG / SIGGRAPH 2025): Filmstrip com poses-chave do robô na arena BARN (topo) sincronizado com subplots empilhados dos pesos adaptativos de Pareto w_t, cinemática real e folgas analíticas 2D.</em>
+</p>
 
 <p align="center">
   <img src="docs/media/barn/barn_world_200_telemetry_diagnostics.png" alt="Telemetria ROS 2 Jackal no BARN Mundo 200" width="850"/>

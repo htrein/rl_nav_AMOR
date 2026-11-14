@@ -49,7 +49,8 @@ def assemble_llp_observation(
     lidar_idx = names.index("lidar")
 
     llp_action_dim = last_llp_action.shape[-1]
-    expected = sum(dims) - dims[last_action_idx] + llp_action_dim
+    hlp_only_terms = {"path_horizon"}
+    expected = sum(d for n, d in zip(names, dims) if n not in hlp_only_terms) - dims[last_action_idx] + llp_action_dim
     excess = expected - input_dim
     if excess < 0:
         raise ValueError(
@@ -63,6 +64,9 @@ def assemble_llp_observation(
     parts = []
     offset = 0
     for name, dim in zip(names, dims):
+        if name in hlp_only_terms:
+            offset += dim
+            continue
         if name == "last_action":
             parts.append(last_llp_action)
         elif name == "lidar":

@@ -16,15 +16,18 @@ from rl_nav.tasks.nav.mdp.clearance import (
     compute_lidar_clearance_to_footprint,
 )
 from rl_nav.tasks.nav.mdp.observations import (
+    local_path_horizon_in_robot_frame,
     online_local_goal_in_robot_frame,
     privileged_reference_path_critic_features,
 )
 from rl_nav.tasks.nav.planner import (
+    AStarPlanner2D,
     cell_to_xy,
     descend,
     distance_field,
     inflate,
     mark_hits,
+    plan_astar_2d,
     xy_to_cell,
 )
 
@@ -185,6 +188,15 @@ def test_observations_online_local_goal_and_privileged_critic():
     # Distancia restante deve ser positiva
     assert bool(torch.all(critic_feat[:, 0] > 0.5))
 
+    # 3. Horizonte multi-waypoint egocentrico (3 waypoints = 6 dimensoes)
+    horizon_feat = local_path_horizon_in_robot_frame(env, horizon_steps=(2, 4, 6))
+    assert horizon_feat.shape == (num_envs, 6)
+    assert not torch.isnan(horizon_feat).any()
+    d1 = torch.norm(horizon_feat[:, 0:2], dim=-1)
+    d2 = torch.norm(horizon_feat[:, 2:4], dim=-1)
+    d3 = torch.norm(horizon_feat[:, 4:6], dim=-1)
+    assert bool(torch.all((d1 < d2) & (d2 < d3)))
+
 
 def test_local_goal_rewards():
     """Valida o cálculo das recompensas analíticas guiadas pelo objetivo local online."""
@@ -282,6 +294,49 @@ def test_bottleneck_anticipation_contracts_lookahead():
 
     # Distancia do carrot point contraido deve ser significativamente menor que no lookahead normal
     assert bool(torch.all(dist_contracted < dist_normal))
+
+
+def test_astar_planner_2d_inflated_clearance():
+    """Valida geracao de rota A* com inflacao garantindo folga minima superior a largura do robo."""
+    import numpy as np
+
+    # Dois cilindros com vao estreito de 0.35 m (impassivel para Jackal com largura 0.43 m)
+    # Cilindro A em (-0.25, 0.0), Cilindro B em (0.25, 0.0). Vao central = 0.50 - 2*0.075 = 0.35 m
+    cylinders = np.array([[-0.25, 0.0], [0.25, 0.0]], dtype=np.float32)
+
+    start = (0.0, -2.0)
+    goal = (0.0, 2.0)
+
+    # Com inflacao adequada (0.24 m), o A* nao deve passar pelo meio dos dois cilindros,
+    # devendo contornar por fora (|x| > 0.40)
+    path = plan_astar_2d(cylinders, start, goal, inflation_radius=0.24)
+    assert path is not None
+    assert len(path) >= 2
+
+    # Verifica que em y proximo de 0, a rota contorna por fora
+    mid_points = path[(path[:, 1] >= -0.3) & (path[:, 1] <= 0.3)]
+    if len(mid_points) > 0:
+        assert np.max(np.abs(mid_points[:, 0])) > 0.35
+
+    # Valida folga minima de todos os pontos aos cilindros
+    dists = np.min([np.min(np.linalg.norm(cylinders - pt, axis=1) - 0.075) for pt in path])
+    assert dists >= 0.20
+
+
+def test_astar_planner_dynamic_replan_from_arbitrary_pose():
+    """Valida replanejamento online dinamico a partir de pose intermediaria desviada."""
+    import numpy as np
+
+    cylinders = np.array([[0.0, 1.0]], dtype=np.float32)
+    robot_current_pose = (-0.8, 0.5)
+    goal = (0.0, 6.5)
+
+    planner = AStarPlanner2D()
+    replan_path = planner.plan(cylinders, robot_current_pose, goal, inflation_radius=0.24)
+    assert replan_path is not None
+    assert np.allclose(replan_path[0], robot_current_pose, atol=1e-2)
+    assert np.allclose(replan_path[-1], goal, atol=1e-2)
+
 
 
 

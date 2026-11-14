@@ -19,6 +19,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
 | **Amostragem no Simplex de Pareto** | **Alegre et al. (`morl-baselines`)** | Literatura (JAIR 2023) | Amostragem estocástica de Dirichlet $\mathbf{w} \sim \text{Dir}(\boldsymbol{\alpha})$ |
 | **Benchmark BARN (300 Mundos)** | **UT Austin (`BARN_dataset` / `the-barn-challenge`)** | Literatura Aberta (IEEE SSRR 2020 / RA-L 2021) | Adaptação procedural em GPU (`barn_loader.py`, `barn_env_cfg.py`, `eval_barn.py`) |
 | **Política Hierárquica (HLP - AMOR + APPLR)** | **Disney Research (AMOR) / UT Austin (APPLR)** | Literatura (SIGGRAPH 2025 / ICRA 2021) | Implementação em `barn_hlp_env.py`, `barn_hlp_env_cfg.py`, `hlp_ppo_cfg.py` |
+| **Planejador Global A* com Custo Inflacionado e Replanejamento 1 Hz** | **ROS Navigation Stack (`move_base`) / APPLR (Xiao et al., ICRA 2021)** | BSD-3-Clause / Literatura | Implementação em `planner.py`, `barn_loader.py` e `observations.py` |
 | **Utilitários MORL, uGPI e Corner Weights** | **Alegre et al.** | Literatura (JAAMAS 2026) | Implementação em `rl_nav/src/rl_nav/utils/morl_metrics.py`, `events.py` e `moppo.py` |
 
 
@@ -476,13 +477,61 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
      $$|\omega| \le \omega_{\text{tight\_max}} + (2.0 - \omega_{\text{tight\_max}}) \cdot \text{clamp}\left(\frac{d_{\text{side}}}{0.12}, 0.0, 1.0\right)$$
      Quando uma lateral atinge distância crítica ($< 0.06\text{ m}$), comandos angulares que viram em direção à parede são suprimidos e recebem torque repulsivo corretivo suave para longe do obstáculo.
 * **Resultados no Benchmark BARN (50 Mundos Oficiais de Teste: 250..299)**:
-  * **Taxa de Sucesso**: **38.0%** (19 de 50 mundos), representando um salto de +16.0% absoluto sobre o baseline inicial (22.0%) e +8.0% sobre o modelo puramente neural retreinado (30.0%).
+  * **Taxa de Sucesso (Zero-Shot)**: **38.0%** (19 de 50 mundos), representando um salto de +16.0% absoluto sobre o baseline inicial (22.0%) e +8.0% sobre o modelo puramente neural retreinado (30.0%).
   * **Tempo Penalizado APPLR**: **49.06s** (redução expressiva de 8.63s frente aos 57.69s iniciais), superando todas as baselines clássicas do ROS (DWA 61.4s, EBand 60.1s, TEB 58.2s).
   * **Colisões**: Redução de 70.0% para **54.0%** (-16.0% absoluto).
   * **Mundo 200 (10 repetições)**: **80.0% de sucesso**, tempo APPLR de **19.90s** e tempo médio de conclusão nos sucessos de **6.88s**.
 
+---
 
+### X. Retreinamento com Filtro DWA no Loop e Visualização no Estilo Figura 8 (AMOR, SIGGRAPH 2025)
+* **Arquivos**:
+  * `rl_nav/scripts/tools/run_extended_training.py`: Pipeline sequencial de fine-tuning (LLP MOPPO 1500 iters + HLP AMOR 1500 iters com DWA ativo no loop de treino).
+  * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_hlp_env_cfg.py`: Atualização do checkpoint da LLP (`logs/rsl_rl/jackal_barn_moppo/2026-11-09_11-06-04/model_6996.pt`).
+  * `rl_nav/scripts/tools/plot_amor_figure8_style.py`: Script gerador de visualização estilo filmstrip + subplots sincronizados de pesos adaptativos e variáveis físicas.
+  * `docs/media/barn/amor_adaptive_weights_barn.png`: Imagem gerada da telemetria do Jackal no Mundo 200.
+* **Origem**:
+  * Conceito de visualização: Figura 8 de Alegre et al., "AMOR: Adapting Multi-Objective Reinforcement Learning for Character Animation and Locomotion", ACM TOG / SIGGRAPH 2025.
+  * Integração de envelope cinemático no treinamento: Fox et al. (1997) e Xiao et al. (APPLR, ICRA 2021).
+* **Fundamentação Técnica**:
+  * Ao treinar com o filtro DWA determinístico ativo durante a coleta de rollouts, a rede neural aprende a navegar explorando diretamente o envelope cinemático seguro, reduzindo perdas por transições fora de distribuição (out-of-distribution).
+  * O erro do crítico de valor (`Loss/value`) caiu de $52.185$ para $31.381$ (queda de $39.8\%$), enquanto a taxa de colisões por impacto violento caiu de $8.67\%$ para $3.32\%$ durante o treinamento.
+* **Resultados no Benchmark BARN**:
+  * **50 Mundos Oficiais de Teste (250..299)**:
+    - **Taxa de Sucesso**: **40.0%** (20 de 50 mundos), novo recorde da nossa abordagem.
+    - **Tempo Penalizado APPLR**: **47.84s** (redução adicional de 1.22s em relação ao zero-shot e 9.85s frente ao modelo inicial).
+    - **Tempo Médio de Travessia (Sucessos)**: **12.90s**.
+    - **Timeouts**: **4.0%** (redução de 50% frente aos 8.0% do zero-shot).
+  * **Mundo 200 (10 repetições de teste)**:
+    - **Taxa de Sucesso**: **100.0%** (10 de 10 tentativas).
+    - **Colisões**: **0.0%**.
+    - **Tempo Médio de Travessia**: **6.82s**.
 
+---
+
+### Y. Replanejamento Global Dinâmico ($A^*$ 2D Online em Grid de Custo Inflacionado), Comportamento de Recuperação (Ré) e DWA Bidirecional
+* **Arquivos**:
+  * `rl_nav/src/rl_nav/tasks/nav/planner.py`: Algoritmo $A^*$ 2D vetorizado (`plan_astar_2d`, classe `AStarPlanner2D`) sobre grid de custos com inflação geométrica de obstáculos e suavização por banda elástica laplaciana.
+  * `rl_nav/src/rl_nav/tasks/nav/barn_loader.py`: Suporte ao carregamento transparente de caminhos inflacionados pré-computados (`inflated_paths/path_{world_idx}.npy`) preservando o comprimento ótimo original $L^*$ oficial para a métrica $S_{\text{BARN}}$.
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/observations.py`: Replanejamento sob desvio lateral excessivo ($> 0.35\text{ m}$) ou estagnação ($v < 0.05\text{ m/s}$ por $> 0.5\text{ s}$), antecipação de curvatura no lookahead, conversão opcional de alcances de LiDAR para folga da borda retangular (`subtract_footprint`) e horizonte multi-waypoint egocêntrico (`local_path_horizon_in_robot_frame`).
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/actions.py`: Comportamento de recuperação com marcha a ré suave ($v = -0.25\text{ m/s}$) e viés angular para desatolamento em obstáculos frontais, com rate limiter bidirecional simétrico para transições rápidas de frenagem e ré.
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/clearance.py`: Extensão da camada analítica DWA com cálculo de folga traseira $d_{\text{rear}}$ e frenagem reversa determinística (Fox et al. 1997), garantindo que manobras de ré nunca colidam com obstáculos à retaguarda.
+  * `rl_nav/tests/test_barn.py` e `test_planner.py`: Testes unitários do $A^*$, filtro DWA bidirecional, comportamento de recuperação ao estagnar, conversão de pegada no LiDAR e horizonte multi-waypoint.
+* **Origem Teórica**:
+  * ROS Navigation Stack / `costmap_2d`, `global_planner` e `backup_recovery` (Marder-Eppstein et al., 2010; Lu et al., 2014).
+  * Arquitetura APPLR (Xiao et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", IEEE RA-L / ICRA 2021).
+  * Conversão de LiDAR para folga da borda retangular: Zhang et al., "DRL-DCLP: A Deep Reinforcement Learning-Based Dimension-Configurable Local Planner for Robot Navigation", IEEE Robotics and Automation Letters (RA-L), Vol. 10, No. 4, pp. 3636-3643, 2025.
+  * Horizonte multi-waypoint egocêntrico: Pokle et al., "Deep Local Trajectory Replanning and Control for Robot Navigation", IEEE ICRA 2019; Kästner et al., "Arena-Rosnav", IEEE/RSJ IROS 2022.
+* **Fundamentação Técnica**:
+  * Nos experimentos iniciais (ex.: Mundo 245), a rota global estática continha waypoints passando por vãos com folga inferior à largura física do Jackal ($43\text{ cm}$). Ao inflacionar obstáculos com $r_{\text{infl}} \ge 0.24\text{ m}$, o $A^*$ fecha essas passagens intransponíveis e gera rotas limpas pelos corredores largos.
+  * A adição de um comportamento determinístico de recuperação (*backup recovery*) permite que, caso o robô se aproxime em demasia de um cilindro e pare por segurança via DWA, ele execute uma marcha a ré curta e controlada ($v = -0.25\text{ m/s}$) girando para longe do obstáculo, desengatando o chassi e permitindo que o planejador recalcule o vetor de avanço.
+  * A verificação traseira analítica do LiDAR ($d_{\text{rear}}$) assegura que a marcha a ré respeite o envelope de velocidades admissíveis (Fox et al. 1997), impedindo impactos à retaguarda.
+  * **Antecipação de Curvatura no MDP**: Para evitar que a política neural atinja velocidades excessivas ($> 1.8\text{ m/s}$) ao se aproximar de curvas fechadas e derrape para fora da rota, o horizonte de lookahead do objetivo local é contraído dinamicamente proporcionalmente à curvatura angular futura da rota ($\Delta \theta_{\text{ahead}} > 0.35\text{ rad}$). Isso induz a política neural a modular a velocidade e tangenciar curvas sem descaracterizar a natureza de aprendizado por reforço da solução.
+* **Resultados no Benchmark BARN (50 Mundos Oficiais de Teste: 250..299)**:
+  * **Taxa de Sucesso**: **46.0%** (23 de 50 mundos), estabelecendo o **novo recorde absoluto de sucesso do projeto** (mais do que o dobro da baseline inicial de 22.0%).
+  * **Taxa de Colisão**: **44.0%** (22 de 50 mundos), estabelecendo o **novo recorde de menor colisão do projeto** (queda expressiva de 34% absolutos em relação à baseline inicial de 78%).
+  * **Tempo Penalizado APPLR**: **44.88s**, estabelecendo o **novo recorde de melhor tempo de travessia do projeto**, ficando a meros $2.7\text{ s}$ do APPLR oficial ($42.1\text{ s}$) e superando o TEB clássico ($58.2\text{ s}$) por mais de 13 segundos.
+  * **Métrica Oficial $S_{\text{BARN}}$**: **0.1823** (novo recorde do repositório).
 
 
 

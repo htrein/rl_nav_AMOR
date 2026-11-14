@@ -328,10 +328,15 @@ def load_barn_dataset_tensors(
         # Sem arquivo de caminho, a referencia degenera na reta partida -> chegada (10 m).
         path_arr = np.load(path_file) if os.path.isfile(path_file) else np.zeros((0, 2))
         path_lengths[world_idx] = compute_optimal_path_length(path_arr)
-        path_xy = reference_path_gazebo_xy(path_arr)
-        path_xy[:, 0] += BARN_ORIGIN_SHIFT_X
-        path_xy[:, 1] += BARN_ORIGIN_SHIFT_Y
-        path_xy = smooth_reference_path_elastic_band(path_xy, xy[:n_cyl])
+
+        inflated_path_file = os.path.join(resolved_dir, "inflated_paths", f"path_{world_idx}.npy")
+        if os.path.isfile(inflated_path_file):
+            path_xy = np.load(inflated_path_file)
+        else:
+            path_xy = reference_path_gazebo_xy(path_arr)
+            path_xy[:, 0] += BARN_ORIGIN_SHIFT_X
+            path_xy[:, 1] += BARN_ORIGIN_SHIFT_Y
+            path_xy = smooth_reference_path_elastic_band(path_xy, xy[:n_cyl])
         reference_paths.append(path_xy)
 
     max_points = max(len(p) for p in reference_paths)

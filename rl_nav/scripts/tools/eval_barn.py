@@ -92,6 +92,7 @@ def resolve_checkpoint(checkpoint_arg: str, is_moppo: bool, is_hlp: bool = False
     models = []
     for exp_dir in exp_dirs:
         models.extend(glob.glob(os.path.abspath(f"logs/rsl_rl/{exp_dir}/*/model_*.pt")))
+        models.extend(glob.glob(os.path.abspath(f"rl_nav/logs/rsl_rl/{exp_dir}/*/model_*.pt")))
     models = sorted(models, key=os.path.getmtime)
     if not models:
         raise FileNotFoundError(

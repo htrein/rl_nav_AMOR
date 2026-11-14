@@ -66,7 +66,7 @@ class JackalBarnHLPEnvCfg(JackalBarnEnvCfg):
 
     diff_drive_cfg: DifferentialDriveVelocityActionCfg = BarnActionsCfg().diff_drive
 
-    llp_checkpoint_path: str = "/home/htrein/Desktop/rl/rl_nav/logs/rsl_rl/jackal_barn_moppo/2026-11-08_16-32-04/model_5497.pt"
+    llp_checkpoint_path: str = "/home/htrein/Desktop/rl/rl_nav/logs/rsl_rl/jackal_barn_moppo/2026-11-09_11-06-04/model_6996.pt"
     macro_decimation: int = 5
     hlp_collision_penalty: float = 2.0
     hlp_timeout_penalty: float = 2.0

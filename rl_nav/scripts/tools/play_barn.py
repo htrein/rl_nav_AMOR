@@ -60,7 +60,11 @@ from rl_nav.tasks.nav.mdp.clearance import compute_directional_clearances, compu
 def resolve_checkpoint(path: str) -> str:
     if path != "latest" and os.path.exists(path):
         return os.path.abspath(path)
-    models = sorted(glob.glob("logs/rsl_rl/jackal_barn_hlp/*/model_*.pt"), key=os.path.getmtime)
+    models = sorted(
+        glob.glob("logs/rsl_rl/jackal_barn_hlp/*/model_*.pt")
+        + glob.glob("rl_nav/logs/rsl_rl/jackal_barn_hlp/*/model_*.pt"),
+        key=os.path.getmtime,
+    )
     if not models:
         raise FileNotFoundError("Nenhum checkpoint encontrado em logs/rsl_rl/jackal_barn_hlp/.")
     return models[-1]
@@ -255,10 +259,19 @@ def main():
             ang_vel = robot.data.root_ang_vel_b.torch[0, 2].item()
 
             if macro_step % 2 == 0:
+                p_bar = int(round(pref[0] * 10))
+                s_bar = int(round(pref[1] * 10))
+                m_bar = int(round(pref[2] * 10))
+                bar_str = (
+                    f"Prog:[{'=' * p_bar}{' ' * (10 - p_bar)}] {pref[0]:.2f} | "
+                    f"Safe:[{'=' * s_bar}{' ' * (10 - s_bar)}] {pref[1]:.2f} | "
+                    f"Suav:[{'=' * m_bar}{' ' * (10 - m_bar)}] {pref[2]:.2f}"
+                )
+                gw = env._barn_cached_local_goal_w[0].cpu().numpy() if hasattr(env, "_barn_cached_local_goal_w") and env._barn_cached_local_goal_w is not None else [0.0, 0.0]
+                gb = env._barn_cached_local_goal[0].cpu().numpy() if hasattr(env, "_barn_cached_local_goal") and env._barn_cached_local_goal is not None else [0.0, 0.0]
                 print(
-                    f"[Ep {episodes_completed}] t={macro_step * step_dt:5.2f}s | Pos: ({pos[0]:5.2f}, {pos[1]:5.2f}) | "
-                    f" yaw={math.degrees(yaw):5.1f}deg | v={vel:4.2f} m/s, w={ang_vel:5.2f} rad/s | Folga: {clearance:4.2f} m | "
-                    f"Pref [v, seg, suav]: [{pref[0]:.2f}, {pref[1]:.2f}, {pref[2]:.2f}]"
+                    f"[t={macro_step * step_dt:5.2f}s | Pos:({pos[0]:5.2f}, {pos[1]:5.2f}) | Goal:({gw[0]:5.2f}, {gw[1]:5.2f}) | "
+                    f"v={vel:4.2f}m/s | Folga={clearance:4.2f}m]  {bar_str}"
                 )
 
             macro_step += 1

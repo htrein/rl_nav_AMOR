@@ -350,6 +350,10 @@ class BarnActionsCfg(ActionsCfg):
         max_linear_acceleration=2.5,
         max_angular_acceleration=8.0,
         enable_dwa_filter=True,
+        enable_recovery=True,
+        recovery_stall_thresh_s=0.5,
+        recovery_backup_duration_s=1.8,
+        recovery_backup_vel=-0.25,
     )
 
 
