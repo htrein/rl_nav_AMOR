@@ -9,9 +9,7 @@ Uso:
 import argparse
 import glob
 import os
-import sys
 
-import gymnasium as gym
 import matplotlib.animation as animation
 import matplotlib.pyplot as plt
 import numpy as np
@@ -35,7 +33,6 @@ from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg
 from isaaclab_rl.entrypoints.backends.train_rsl_rl import check_rsl_rl_version, handle_deprecated_rsl_rl_cfg
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, create_rsl_rl_runner
 
-import rl_nav.tasks.nav.config.husky
 from rl_nav.tasks.nav.config.husky.agents.rsl_rl_ppo_cfg import PPORunnerCfg
 from rl_nav.tasks.nav.config.husky.env_cfg import HuskyNavEnvCfg
 

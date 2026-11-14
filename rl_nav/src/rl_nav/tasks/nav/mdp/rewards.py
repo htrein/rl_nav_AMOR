@@ -3,18 +3,13 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUIÇÃO E ORIGEM DOS TERMOS MATEMÁTICOS:
-# Os termos analíticos de progresso vetorial, penalidade de desalinhamento (heading)
-# e penalidade de rotação pura (spin) foram adaptados da formulação de navegação
-# desenvolvida pelo Robotic Systems Lab (RSL) da ETH Zurich.
-#
-# Referências:
-# - RSL Nav-Suite / ANYmal Navigation (ETH Zurich): https://github.com/leggedrobotics
-# - Miki et al., "Learning robust autonomous navigation on challenging terrain",
-#   Science Robotics 2022.
-# ==============================================================================
+
+"""Termos analiticos de recompensa para navegacao movel no Isaac Lab.
+
+Referencias:
+- RSL Nav-Suite / ANYmal Navigation (ETH Zurich): https://github.com/leggedrobotics
+- Miki et al., "Learning robust autonomous navigation on challenging terrain", Science Robotics 2022.
+"""
 
 import torch
 from typing import TYPE_CHECKING

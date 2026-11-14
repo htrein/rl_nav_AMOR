@@ -4,14 +4,6 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
-# Configuracao do algoritmo PPO para a Politica de Alto Nivel (HLP) no BARN.
-# Referencias Oficiais:
-# - Xiao et al., "APPLR", IEEE RA-L / ICRA 2021.
-# - Alegre et al., "AMOR", ACM TOG / SIGGRAPH 2025.
-# ==============================================================================
 
 from isaaclab.utils import configclass
 from isaaclab_rl.rsl_rl import RslRlMLPModelCfg, RslRlPpoAlgorithmCfg

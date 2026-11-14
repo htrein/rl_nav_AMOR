@@ -3,20 +3,6 @@
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
-# Varredura da Fronteira de Pareto no benchmark BARN (300 mundos em GPU) para a
-# politica multiobjetivo MOPPO (Jackal) sob discretizacao regular do simplex Delta^2.
-#
-# Referencias Oficiais:
-# - Alegre, L. N. et al., "AMOR: Adapting Multi-Objective Reinforcement Learning
-#   for Character Animation and Locomotion", ACM TOG / SIGGRAPH 2025 (Fig. 4).
-# - Xiao, X. et al., "APPLR: Adaptive Planner Parameter Learning from
-#   Reinforcement", IEEE RA-L / ICRA 2021.
-# - Perille, D. et al., "BARN: A Benchmark for Autonomous Robot Navigation",
-#   IEEE SSRR 2020.
-# ==============================================================================
 
 import argparse
 import csv
@@ -98,7 +84,6 @@ from isaaclab.envs.manager_based_rl_env import ManagerBasedRLEnv
 from isaaclab_rl.entrypoints.backends.train_rsl_rl import check_rsl_rl_version, handle_deprecated_rsl_rl_cfg
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, create_rsl_rl_runner
 
-import rl_nav.tasks.nav.config.jackal  # noqa: F401
 from rl_nav.tasks.nav.barn_loader import (
     BARN_TEST_WORLDS,
     BARN_TRAIN_WORLDS,

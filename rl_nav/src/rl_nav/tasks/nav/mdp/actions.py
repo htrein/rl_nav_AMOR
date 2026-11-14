@@ -78,14 +78,10 @@ class DifferentialDriveVelocityAction(ActionTerm):
     def process_actions(self, actions: torch.Tensor):
         self._raw_actions[:] = actions
 
-        # Mapeia ação [:, 0] de [-1, 1] para [v_min, v_max]
         u_v = actions[:, 0].clamp(-1.0, 1.0)
         v = self.v_min + (u_v + 1.0) * 0.5 * (self.v_max - self.v_min)
-
-        # Mapeia ação [:, 1] de [-1, 1] para [-w_max, w_max]
         w = actions[:, 1].clamp(-1.0, 1.0) * self.w_max
 
-        # Camada analitica de velocidades admissiveis (Filtro DWA)
         if getattr(self.cfg, "enable_dwa_filter", False):
             sensor_name = getattr(self.cfg, "dwa_sensor_name", "lidar")
             if (
@@ -109,32 +105,27 @@ class DifferentialDriveVelocityAction(ActionTerm):
                     tight_w_max=getattr(self.cfg, "dwa_tight_w_max", 0.35),
                 )
 
-                # Comportamento de Recuperacao (Backup / Marcha a Re ao estagnar contra obstaculo)
-                if getattr(self.cfg, "enable_recovery", True):
+                if getattr(self.cfg, "enable_recovery", False):
                     dt = getattr(self._env, "step_dt", 0.04)
                     if not isinstance(dt, (int, float)):
                         dt = 0.04
 
-                    # Estagnado se a velocidade admissivel for nula ou muito baixa E obstaculo proximo a frente
                     stall_thresh = getattr(self.cfg, "recovery_stall_thresh_s", 0.5)
                     stall_cond = (v.abs() <= 0.05) & (d_ahead <= 0.12)
                     self._stall_timer = torch.where(
                         stall_cond, self._stall_timer + dt, torch.zeros_like(self._stall_timer)
                     )
 
-                    # Dispara recuperacao ao exceder o limiar de estagnacao
                     trigger_recovery = (self._stall_timer >= stall_thresh) & (self._recovery_timer <= 0.0)
                     backup_duration = getattr(self.cfg, "recovery_backup_duration_s", 0.8)
                     self._recovery_timer = torch.where(
                         trigger_recovery, torch.full_like(self._recovery_timer, backup_duration), self._recovery_timer
                     )
 
-                    # Bias angular: orienta as rodas para o lado com maior folga lateral com giro incisivo
                     closer_left = d_left < d_right
                     new_yaw_bias = torch.where(closer_left, -0.8, 0.8)
                     self._recovery_yaw_bias = torch.where(trigger_recovery, new_yaw_bias, self._recovery_yaw_bias)
 
-                    # Execucao da marcha a re quando em recuperacao
                     in_recovery = self._recovery_timer > 0.0
                     if torch.any(in_recovery):
                         self._recovery_timer = torch.clamp(self._recovery_timer - dt, min=0.0)
@@ -152,17 +143,9 @@ class DifferentialDriveVelocityAction(ActionTerm):
                         )
 
                         can_exit = in_recovery & (d_ahead > 0.50) & (self._recovery_timer < (backup_duration - 0.8))
-                        exiting = can_exit | (in_recovery & (self._recovery_timer <= 0.0))
                         self._recovery_timer = torch.where(can_exit, torch.zeros_like(self._recovery_timer), self._recovery_timer)
                         self._stall_timer = torch.where(in_recovery, torch.zeros_like(self._stall_timer), self._stall_timer)
 
-                        if hasattr(self._env, "_barn_stall_duration_s") and isinstance(self._env._barn_stall_duration_s, torch.Tensor):
-                            self._env._barn_stall_duration_s = torch.where(
-                                exiting, torch.full_like(self._env._barn_stall_duration_s, 1.0), self._env._barn_stall_duration_s
-                            )
-
-
-        # Rampa de aceleracao / Rate limiter (elimina trancos e freiadas brutais instantaneas)
         max_lin_acc = getattr(self, "max_lin_acc", getattr(self.cfg, "max_linear_acceleration", 2.5))
         max_ang_acc = getattr(self, "max_ang_acc", getattr(self.cfg, "max_angular_acceleration", 4.0))
         dt = getattr(self._env, "step_dt", 0.04)
@@ -183,15 +166,11 @@ class DifferentialDriveVelocityAction(ActionTerm):
         self._processed_actions[:, 0] = v
         self._processed_actions[:, 1] = w
 
-        # Cinemática inversa de robô diferencial (Unicycle Model):
         v_left = (v - w * (self.L * 0.5)) / self.R
         v_right = (v + w * (self.L * 0.5)) / self.R
 
-        # Assign to all left wheels
         for i in range(self.num_left_wheels):
             self._wheel_vel_targets[:, i] = v_left
-            
-        # Assign to all right wheels
         for i in range(self.num_right_wheels):
             self._wheel_vel_targets[:, self.num_left_wheels + i] = v_right
 
@@ -222,64 +201,27 @@ class DifferentialDriveVelocityActionCfg(ActionTermCfg):
     class_type: type[ActionTerm] = DifferentialDriveVelocityAction
 
     asset_name: str = MISSING
-    """Nome do ativo no cenário."""
-
     wheel_left_joint_name: str = "wheel_left_joint"
-    """Nome da junta da roda esquerda."""
-
     wheel_right_joint_name: str = "wheel_right_joint"
-    """Nome da junta da roda direita."""
-
     wheel_radius: float = 0.165
-    """Raio das rodas em metros (Clearpath Husky A200 = 0.165m)."""
-
     wheel_base: float = 0.54
-    """Distância entre as rodas em metros (Clearpath Husky A200 = 0.54m)."""
-
     min_linear_velocity: float = -0.2
-    """Velocidade linear mínima (permite recuo lento para manobra)."""
-
     max_linear_velocity: float = 1.0
-    """Velocidade linear máxima para frente (especificação nominal do Husky = 1.0 m/s)."""
-
     max_angular_velocity: float = 2.0
-    """Velocidade angular máxima em rad/s (Husky nominal max = 2.0 rad/s)."""
-
     max_linear_acceleration: float | None = None
-    """Aceleração linear máxima em m/s^2 (None desativa rampa)."""
-
     max_angular_acceleration: float | None = None
-    """Aceleração angular máxima em rad/s^2 (None desativa rampa)."""
 
     enable_dwa_filter: bool = False
-    """Ativa o filtro analitico de velocidades admissiveis (DWA) para prevencao de colisoes."""
-
     dwa_margin_m: float = 0.03
-    """Margem de seguranca analitica da pegada em metros."""
-
     dwa_crawl_velocity_m_s: float = 0.40
-    """Velocidade linear de navegacao em corredores estreitos (m/s)."""
-
     dwa_crawl_distance_thresh_m: float = 0.12
-    """Limiar de folga lateral para ativacao da velocidade de navegacao cuidadosa (m)."""
-
     dwa_tight_w_max: float = 0.35
-    """Velocidade angular maxima em corredores estreitos para evitar varredura de cantos (rad/s)."""
-
     dwa_sensor_name: str = "lidar"
-    """Nome do sensor LiDAR na InteractiveScene."""
 
-    enable_recovery: bool = True
-    """Se True, executa manobra de recuo / marcha a re ao detectar estagnacao contra obstaculo."""
-
+    enable_recovery: bool = False
     recovery_stall_thresh_s: float = 0.5
-    """Tempo de estagnacao com obstaculo a frente necessario para disparar a recuperacao (s)."""
-
     recovery_backup_duration_s: float = 1.8
-    """Duracao maxima da manobra de marcha a re em segundos."""
-
     recovery_backup_vel: float = -0.25
-    """Velocidade linear da marcha a re em m/s."""
 
 
 class HLPPreferenceAction(ActionTerm):
@@ -322,44 +264,7 @@ class HLPPreferenceAction(ActionTerm):
         self._raw_actions[:] = actions
         w = torch.softmax(actions / self._temperature, dim=-1)
 
-        # Piso analitico de seguranca para folgas reduzidas (< clearance_threshold)
-        min_floor = getattr(self.cfg, "min_safety_floor", 0.0)
-        c_thresh = getattr(self.cfg, "clearance_threshold", 0.35)
-        sensor_name = getattr(self.cfg, "sensor_name", "lidar")
-        if (
-            min_floor > 0.0
-            and hasattr(self._env, "scene")
-            and hasattr(self._env.scene, "sensors")
-            and sensor_name in self._env.scene.sensors
-        ):
-            from rl_nav.tasks.nav.mdp.clearance import compute_lidar_clearance_to_footprint
-
-            robot = self._asset
-            lidar = self._env.scene.sensors[sensor_name]
-            clearance = compute_lidar_clearance_to_footprint(lidar, robot)
-
-            # Pré-rampa entre (c_thresh + 0.25m) e c_thresh; em clearance <= c_thresh garante w_seg >= min_floor,
-            # escalando ate max(min_floor, 0.70) para folgas muito estreitas (<= 0.15m).
-            pre_band = 0.25
-            pre_ratio = ((c_thresh + pre_band - clearance) / pre_band).clamp(0.0, 1.0)
-            crit_ratio = ((c_thresh - clearance) / max(1e-4, c_thresh - 0.15)).clamp(0.0, 1.0)
-            high_floor = max(min_floor, 0.70)
-            floor_w2 = pre_ratio * min_floor + crit_ratio * (high_floor - min_floor)
-
-            mask = w[:, 1] < floor_w2
-            if mask.any():
-                w_mod = w.clone()
-                deficit = (floor_w2 - w_mod[:, 1]).clamp(min=0.0)
-                # Transfere prioritariamente do excesso de suavidade (w2) para seguranca (w1), preservando a velocidade (w0)
-                from_smooth = torch.minimum(deficit, w_mod[:, 2])
-                w_mod[:, 2] -= from_smooth
-                remaining = deficit - from_smooth
-                w_mod[:, 0] = torch.clamp(w_mod[:, 0] - remaining, min=0.0)
-                w_mod[:, 1] += deficit
-                w = w_mod / w_mod.sum(dim=-1, keepdim=True)
-
-        # Filtro de suavizacao exponencial (EMA) para eliminar descontinuidades em degrau
-        alpha = getattr(self.cfg, "ema_alpha", 0.40)
+        alpha = getattr(self.cfg, "ema_alpha", 1.0)
         if alpha < 1.0:
             if not hasattr(self, "_prev_w") or self._prev_w is None:
                 self._prev_w = w.clone()
@@ -398,8 +303,4 @@ class HLPPreferenceActionCfg(ActionTermCfg):
     asset_name: str = MISSING
     num_objectives: int = 3
     temperature: float = 1.0
-    min_safety_floor: float = 0.40
-    clearance_threshold: float = 0.35
-    sensor_name: str = "lidar"
-    ema_alpha: float = 0.40
-
+    ema_alpha: float = 1.0

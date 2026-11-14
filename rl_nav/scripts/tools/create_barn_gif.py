@@ -4,7 +4,6 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-import argparse
 import math
 import os
 import sys
@@ -26,37 +25,16 @@ import rosbag2_py
 from rclpy.serialization import deserialize_message
 from rosidl_runtime_py.utilities import get_message
 
-
-def quat_to_yaw(qx: float, qy: float, qz: float, qw: float) -> float:
-    siny_cosp = 2.0 * (qw * qz + qx * qy)
-    cosy_cosp = 1.0 - 2.0 * (qy * qy + qz * qz)
-    return math.atan2(siny_cosp, cosy_cosp)
-
-
-def get_jackal_footprint_corners(x: float, y: float, yaw: float) -> np.ndarray:
-    half_l = 0.508 / 2.0
-    half_w = 0.430 / 2.0
-    local_corners = np.array([
-        [half_l, half_w],
-        [half_l, -half_w],
-        [-half_l, -half_w],
-        [-half_l, half_w],
-    ])
-    c, s = math.cos(yaw), math.sin(yaw)
-    rot = np.array([[c, -s], [s, c]])
-    return local_corners @ rot.T + np.array([x, y])
+from analyze_barn_bag import get_jackal_footprint_corners, load_world_cylinders, quat_to_yaw
 
 
 def main():
     repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
     bag_path = os.path.join(repo_root, "bags/barn_world_200_hierarchical_final")
-    grid_path = os.path.join(repo_root, "assets/data/barn/BARN_dataset/grid_files/grid_200.npy")
     path_file = os.path.join(repo_root, "assets/data/barn/BARN_dataset/path_files/path_200.npy")
     output_gif = os.path.join(repo_root, "../docs/media/barn/barn_world_200_navigation.gif")
     os.makedirs(os.path.dirname(output_gif), exist_ok=True)
 
-    grid = np.load(grid_path)
-    from analyze_barn_bag import load_world_cylinders
     cylinders = load_world_cylinders(200)
     ref_arr = np.load(path_file) if os.path.exists(path_file) else np.zeros((0, 2))
 
@@ -69,7 +47,6 @@ def main():
     type_map = {t.name: get_message(t.type) for t in topic_types}
 
     odom_times, odom_poses, odom_yaws = [], [], []
-    carrot_times, carrot_poses = [], []
 
     while reader.has_next():
         topic, data, stamp = reader.read_next()
@@ -82,11 +59,7 @@ def main():
             odom_times.append(t)
             odom_poses.append(pos)
             odom_yaws.append(yaw)
-        elif topic == "/jackal/local_goal":
-            msg = deserialize_message(data, type_map[topic])
-            t = float(stamp) * 1e-9
-            carrot_times.append(t)
-            carrot_poses.append([msg.point.x, msg.point.y])
+
 
     odom_times = np.array(odom_times)
     odom_poses = np.array(odom_poses)

@@ -3,15 +3,6 @@
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
-# Diagnostico analitico multi-episodio e geracao de graficos de telemetria a
-# partir de ROS 2 bags gravados no benchmark BARN. Avalia costmap 2D, posicao,
-# guinada (yaw), velocidades lineares/angulares (desejada, comandada e real),
-# derrapagem lateral (vy), objetivo local (carrot point), clearances direcionais
-# e pesos de preferencia de Pareto da HLP.
-# ==============================================================================
 
 import argparse
 import math

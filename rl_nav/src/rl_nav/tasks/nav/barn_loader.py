@@ -4,21 +4,6 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
-# Carregador procedural e conversor geometrico do dataset BARN (Benchmark for
-# Autonomous Robot Navigation) da University of Texas at Austin.
-#
-# Referencias Oficiais:
-# - Perille, D., Truong, A., Xiao, X., & Stone, P., "Benchmarking Metric Ground
-#   Navigation", IEEE International Symposium on Safety, Security, and Rescue
-#   Robotics (SSRR), 2020.
-# - Repositório de geracao dos mundos: https://github.com/dperille/jackal-map-creation
-#   (arquivos gen_world_ca.py e world_writer.py).
-# - Repositório oficial de competicao: https://github.com/Daffan/the-barn-challenge
-#   (arquivo run.py).
-# ==============================================================================
 
 import math
 import os
@@ -66,10 +51,9 @@ class BarnDatasetTensors:
     cylinder_positions_local: torch.Tensor  # (300, MAX_BARN_CYLINDERS, 3)
     cylinder_counts: torch.Tensor           # (300,)
     optimal_path_lengths: torch.Tensor      # (300,)
-    # Caminho A* no frame local, completado repetindo o ultimo ponto ate o maior comprimento.
     reference_paths_local: torch.Tensor     # (300, P, 2)
     reference_path_arclength: torch.Tensor  # (300, P)
-    reference_path_clearance: torch.Tensor  # (300, P) folga minima lateral/obstaculos em cada waypoint
+
 
 
 def resolve_barn_dataset_dir(custom_dir: str | None = None, auto_download: bool = True) -> str:
@@ -325,18 +309,13 @@ def load_barn_dataset_tensors(
             positions[world_idx, :n_cyl, :2] = xy[:n_cyl]
             positions[world_idx, :n_cyl, 2] = ACTIVE_CYLINDER_Z
 
-        # Sem arquivo de caminho, a referencia degenera na reta partida -> chegada (10 m).
         path_arr = np.load(path_file) if os.path.isfile(path_file) else np.zeros((0, 2))
         path_lengths[world_idx] = compute_optimal_path_length(path_arr)
 
-        inflated_path_file = os.path.join(resolved_dir, "inflated_paths", f"path_{world_idx}.npy")
-        if os.path.isfile(inflated_path_file):
-            path_xy = np.load(inflated_path_file)
-        else:
-            path_xy = reference_path_gazebo_xy(path_arr)
-            path_xy[:, 0] += BARN_ORIGIN_SHIFT_X
-            path_xy[:, 1] += BARN_ORIGIN_SHIFT_Y
-            path_xy = smooth_reference_path_elastic_band(path_xy, xy[:n_cyl])
+        path_xy = reference_path_gazebo_xy(path_arr)
+        path_xy[:, 0] += BARN_ORIGIN_SHIFT_X
+        path_xy[:, 1] += BARN_ORIGIN_SHIFT_Y
+        path_xy = smooth_reference_path_elastic_band(path_xy, xy[:n_cyl])
         reference_paths.append(path_xy)
 
     max_points = max(len(p) for p in reference_paths)
@@ -344,26 +323,13 @@ def load_barn_dataset_tensors(
     segment_lengths = np.linalg.norm(np.diff(padded_paths, axis=1), axis=-1)
     arclength = np.concatenate([np.zeros((NUM_BARN_WORLDS, 1)), np.cumsum(segment_lengths, axis=1)], axis=1)
 
-    cyl_pos_tensor = torch.tensor(positions, device=device, dtype=torch.float32)
-    paths_tensor = torch.tensor(padded_paths, device=device, dtype=torch.float32)
-    counts_tensor = torch.tensor(counts, device=device, dtype=torch.int32)
-
-    diff = paths_tensor.unsqueeze(2) - cyl_pos_tensor[:, :, :2].unsqueeze(1)
-    dist = torch.norm(diff, dim=-1) - BARN_CYLINDER_RADIUS
-    k_idx = torch.arange(positions.shape[1], device=device).unsqueeze(0)
-    valid_mask = k_idx < counts_tensor.unsqueeze(1)
-    dist = torch.where(valid_mask.unsqueeze(1), dist, torch.tensor(1e6, device=device))
-    min_cyl_dist = torch.min(dist, dim=-1).values
-    wall_dist = 1.75 - torch.abs(paths_tensor[:, :, 0])
-    clearance_tensor = torch.minimum(min_cyl_dist, wall_dist)
-
     tensors = BarnDatasetTensors(
-        cylinder_positions_local=cyl_pos_tensor,
-        cylinder_counts=counts_tensor,
+        cylinder_positions_local=torch.tensor(positions, device=device, dtype=torch.float32),
+        cylinder_counts=torch.tensor(counts, device=device, dtype=torch.int32),
         optimal_path_lengths=torch.tensor(path_lengths, device=device, dtype=torch.float32),
-        reference_paths_local=paths_tensor,
+        reference_paths_local=torch.tensor(padded_paths, device=device, dtype=torch.float32),
         reference_path_arclength=torch.tensor(arclength, device=device, dtype=torch.float32),
-        reference_path_clearance=clearance_tensor,
     )
     _CACHED_DATASET[cache_key] = tensors
     return tensors
+

@@ -4,16 +4,13 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
-# Carregador e rede neural congelada da politica de baixo nivel (LLP)
-# condicionada pelo vetor de preferencias de Pareto w in Delta^(K-1).
-#
-# Referencias Oficiais:
-# - Alegre et al., "AMOR", ACM TOG / SIGGRAPH 2025.
-# - Xiao et al., "APPLR", IEEE RA-L / ICRA 2021.
-# ==============================================================================
+
+"""Carregador e rede neural congelada da politica de baixo nivel (LLP) condicionada por w in Delta^(K-1).
+
+Referencias:
+- Alegre et al., "AMOR", ACM TOG / SIGGRAPH 2025.
+- Xiao et al., "APPLR", IEEE RA-L / ICRA 2021.
+"""
 
 import glob
 import math
@@ -49,8 +46,7 @@ def assemble_llp_observation(
     lidar_idx = names.index("lidar")
 
     llp_action_dim = last_llp_action.shape[-1]
-    hlp_only_terms = {"path_horizon"}
-    expected = sum(d for n, d in zip(names, dims) if n not in hlp_only_terms) - dims[last_action_idx] + llp_action_dim
+    expected = sum(dims) - dims[last_action_idx] + llp_action_dim
     excess = expected - input_dim
     if excess < 0:
         raise ValueError(
@@ -64,9 +60,6 @@ def assemble_llp_observation(
     parts = []
     offset = 0
     for name, dim in zip(names, dims):
-        if name in hlp_only_terms:
-            offset += dim
-            continue
         if name == "last_action":
             parts.append(last_llp_action)
         elif name == "lidar":

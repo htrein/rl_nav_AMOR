@@ -2,8 +2,6 @@ import os
 import isaaclab.sim as sim_utils
 from isaaclab.assets import ArticulationCfg
 from isaaclab.actuators import ImplicitActuatorCfg
-from isaaclab_physx.sim.schemas import PhysxArticulationCfg
-from isaaclab_newton.sim.schemas import NewtonArticulationCfg
 
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 # Caminho relativo: sobe 6 níveis até rl_nav/ext/husky/...

@@ -3,15 +3,6 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO:
-# Configuracao do agente MOPPO herdando diretamente da configuracao oficial PPO.
-#
-# Referencias:
-# - Alegre et al., "AMOR: Adapting Multi-Objective Reinforcement Learning for
-#   Character Animation and Locomotion", ACM SIGGRAPH 2025.
-# ==============================================================================
 
 from isaaclab.utils import configclass
 from .rsl_rl_ppo_cfg import PPORunnerCfg

@@ -4,16 +4,6 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
-# Arquitetura de Aprendizado por Reforco Hierarquico (HRL) combinando:
-# - AMOR (Alegre et al., SIGGRAPH 2025): Politica de Alto Nivel (HLP) adaptando
-#   o vetor de preferencias de Pareto w_t in Delta^(K-1) para uma politica
-#   multiobjetivo congelada de baixo nivel (LLP).
-# - APPLR (Xiao et al., ICRA 2021): Aprendizado adaptativo de parametros de
-#   planejador de navegacao em macro-passos baseado no contexto geometrico local.
-# ==============================================================================
 
 import math
 

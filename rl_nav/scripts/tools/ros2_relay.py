@@ -20,9 +20,8 @@ for p in ["/opt/ros/humble/local/lib/python3.10/dist-packages", "/opt/ros/humble
         sys.path.append(p)
 
 import rclpy
-from geometry_msgs.msg import TransformStamped, Twist, Point, Vector3
+from geometry_msgs.msg import PoseStamped, TransformStamped, Twist, Vector3
 from nav_msgs.msg import Odometry, Path
-from geometry_msgs.msg import PoseStamped
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import LaserScan
 from visualization_msgs.msg import Marker

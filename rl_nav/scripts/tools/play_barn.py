@@ -3,17 +3,10 @@
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
-# Visualizacao interativa em tempo real da politica hierarquica (HLP + LLP)
-# do Clearpath Jackal nos 300 mundos do benchmark BARN no NVIDIA Isaac Lab.
-# ==============================================================================
 
 import argparse
 import glob
 import json
-import math
 import os
 import shutil
 import signal
@@ -45,7 +38,6 @@ if args_cli.record_bag is not None:
 app_launcher = AppLauncher(args_cli)
 simulation_app = app_launcher.app
 
-import isaaclab.utils.math as math_utils
 from isaaclab_rl.entrypoints.backends.train_rsl_rl import check_rsl_rl_version, handle_deprecated_rsl_rl_cfg
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, create_rsl_rl_runner
 
@@ -249,14 +241,11 @@ def main():
 
             pref = env.preference_action.processed_actions[0].cpu().numpy()
             pos = (robot.data.root_pos_w.torch[0, :2] - env.scene.env_origins[0, :2]).cpu().numpy()
-            r_quat = robot.data.root_quat_w.torch[0:1]
-            yaw = math_utils.euler_xyz_from_quat(r_quat)[2][0].item()
             clearance = compute_lidar_clearance_to_footprint(lidar, robot)[0].item()
 
             current_status[0] = f"EP_{episodes_completed}:NAVIGATING"
             obs, rews, dones, infos = vec_env.step(actions)
             vel = robot.data.root_lin_vel_b.torch[0, 0].item()
-            ang_vel = robot.data.root_ang_vel_b.torch[0, 2].item()
 
             if macro_step % 2 == 0:
                 p_bar = int(round(pref[0] * 10))
@@ -268,7 +257,6 @@ def main():
                     f"Suav:[{'=' * m_bar}{' ' * (10 - m_bar)}] {pref[2]:.2f}"
                 )
                 gw = env._barn_cached_local_goal_w[0].cpu().numpy() if hasattr(env, "_barn_cached_local_goal_w") and env._barn_cached_local_goal_w is not None else [0.0, 0.0]
-                gb = env._barn_cached_local_goal[0].cpu().numpy() if hasattr(env, "_barn_cached_local_goal") and env._barn_cached_local_goal is not None else [0.0, 0.0]
                 print(
                     f"[t={macro_step * step_dt:5.2f}s | Pos:({pos[0]:5.2f}, {pos[1]:5.2f}) | Goal:({gw[0]:5.2f}, {gw[1]:5.2f}) | "
                     f"v={vel:4.2f}m/s | Folga={clearance:4.2f}m]  {bar_str}"

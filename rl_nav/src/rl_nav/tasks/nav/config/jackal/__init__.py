@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import gymnasium as gym
 from . import agents
-from .jackal_cfg import JACKAL_CFG
 
 gym.register(
     id="RLNav-Jackal-v0",

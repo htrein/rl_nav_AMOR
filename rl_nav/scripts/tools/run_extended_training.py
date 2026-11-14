@@ -3,19 +3,6 @@
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
-# Pipeline de Treinamento Estendido de RL Puro (LLP MOPPO + HLP AMOR) no BARN.
-#
-# Referencias Oficiais:
-# - Xiao, X. et al., "APPLR: Adaptive Planner Parameter Learning from
-#   Reinforcement", IEEE RA-L / ICRA 2021.
-# - Alegre, L. N. et al., "AMOR: Adapting Multi-Objective Reinforcement Learning
-#   for Character Animation and Locomotion", ACM TOG / SIGGRAPH 2025.
-# - Perille, D. et al., "BARN: A Benchmark for Autonomous Robot Navigation",
-#   IEEE SSRR 2020.
-# ==============================================================================
 
 import argparse
 import glob

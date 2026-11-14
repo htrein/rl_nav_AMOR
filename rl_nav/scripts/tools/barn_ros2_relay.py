@@ -3,13 +3,6 @@
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
-# Relay nativo ROS 2 (Humble) para telemetria e controle do Clearpath Jackal
-# no benchmark BARN sob Isaac Lab. Executa sob Python 3.10 do sistema para
-# desacoplar o ambiente de inferencia (Python 3.12 / CUDA) da pilha ROS 2.
-# ==============================================================================
 
 import json
 import math
@@ -26,7 +19,7 @@ for p in [
         sys.path.append(p)
 
 import rclpy
-from geometry_msgs.msg import Point, PointStamped, PoseStamped, TransformStamped, Twist, Vector3
+from geometry_msgs.msg import PointStamped, PoseStamped, TransformStamped, Twist, Vector3
 from nav_msgs.msg import MapMetaData, OccupancyGrid, Odometry, Path
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import LaserScan

@@ -139,246 +139,100 @@ def online_local_goal_in_robot_frame(
     origin_xy: tuple[float, float] = (-2.5, -7.0),
     grid_size: tuple[int, int] = (140, 50),
     resolution_m: float = 0.10,
-    inflation_radius_m: float = 0.24,
-    lookahead_steps: int = 4,
+    inflation_radius_m: float = 0.14,
+    lookahead_steps: int = 8,
     adaptive_lookahead: bool = True,
-    min_lookahead_steps: int = 2,
-    max_lookahead_steps: int = 5,
+    min_lookahead_steps: int = 4,
+    max_lookahead_steps: int = 10,
     clearance_low_m: float = 0.10,
     clearance_high_m: float = 0.40,
-    anticipate_bottlenecks: bool = True,
-    anticipation_horizon_steps: int = 6,
-    robot_half_width_m: float = 0.215,
 ) -> torch.Tensor:
-    """Calcula o objetivo local navegavel no frame do robo ao longo da rota de referencia do BARN.
+    """Objetivo local no frame do robo extraido do costmap 2D construido incrementalmente pelo LiDAR.
 
-    Inspirado no planejador global/local DWA + A* do APPLR (Xiao et al., ICRA 2021):
-    o mapa de custos infla os obstaculos pela geometria fisica do chassi (0.43 m de largura),
-    recalculando a rota global online caso o caminho fique obstruido ou o veiculo estagne,
-    extraindo o carrot point com lookahead adaptativo e antecipacao de estrangulamentos.
+    Segue o paradigma move_base / costmap_2d (Xiao et al., APPLR, ICRA 2021): o mapa de ocupacao
+    comeca vazio no inicio do episodio, acumula apenas os impactos validos observados pelo LiDAR,
+    infla os obstaculos e extrai o waypoint por descida de gradiente sobre o campo de distancias
+    Dijkstra sem acessar posicoes ground-truth de cilindros nao observados.
     """
-    from rl_nav.tasks.nav.barn_loader import load_barn_dataset_tensors
+    from rl_nav.tasks.nav.planner import cell_to_xy, descend, distance_field, inflate, mark_hits, xy_to_cell
 
     num_envs = env.num_envs
     robot: Articulation = env.scene[robot_cfg.name]
-    dataset = load_barn_dataset_tensors(device=env.device)
+    target: RigidObject = env.scene[target_cfg.name]
+    sensor: RayCaster = env.scene.sensors[sensor_cfg.name]
 
-    world_ids = getattr(env, "barn_world_ids", None)
-    if not isinstance(world_ids, torch.Tensor):
-        world_ids = torch.zeros(num_envs, device=env.device, dtype=torch.long)
+    height, width = grid_size
+    occ = getattr(env, "_barn_costmap_occupancy", None)
+    if not isinstance(occ, torch.Tensor) or occ.shape != (num_envs, height, width):
+        occ = torch.zeros((num_envs, height, width), dtype=torch.bool, device=env.device)
+        env._barn_costmap_occupancy = occ
 
-    active_paths = getattr(env, "_active_global_paths", None)
-    cached_world_ids = getattr(env, "_active_world_ids", None)
-    if (
-        not isinstance(active_paths, torch.Tensor)
-        or not isinstance(cached_world_ids, torch.Tensor)
-        or not torch.equal(cached_world_ids, world_ids)
-        or active_paths.shape != dataset.reference_paths_local[world_ids].shape
-    ):
-        env._active_global_paths = dataset.reference_paths_local[world_ids].clone()
-        env._active_path_clearance = dataset.reference_path_clearance[world_ids].clone()
-        env._active_world_ids = world_ids.clone()
-        env._barn_stall_duration_s = torch.zeros(num_envs, device=env.device)
-    elif not isinstance(getattr(env, "_barn_stall_duration_s", None), torch.Tensor):
-        env._barn_stall_duration_s = torch.zeros(num_envs, device=env.device)
+    origins = env.scene.env_origins[:, :2]
+    ray_hits = sensor.data.ray_hits_w.torch if hasattr(sensor.data.ray_hits_w, "torch") else sensor.data.ray_hits_w
+    sensor_pos = sensor.data.pos_w.torch if hasattr(sensor.data.pos_w, "torch") else sensor.data.pos_w
 
-    paths = env._active_global_paths
-    robot_pos_local = robot.data.root_pos_w.torch[:, :2] - env.scene.env_origins[:, :2]
+    hits_local = ray_hits[..., :2] - origins.unsqueeze(1)
+    ranges = torch.norm(ray_hits - sensor_pos.unsqueeze(1), dim=-1)
+    valid = ranges < (sensor.cfg.max_distance - 0.05)
 
-    # Localiza o indice mais proximo na rota A* e desvio lateral
-    diff_path = paths - robot_pos_local.unsqueeze(1)
-    dist_sq = torch.sum(diff_path * diff_path, dim=-1)
-    closest_idx = torch.argmin(dist_sq, dim=-1)
-    min_dist_to_path = torch.sqrt(torch.gather(dist_sq, 1, closest_idx.unsqueeze(1)).squeeze(1))
+    mark_hits(occ, hits_local, valid, origin_xy, resolution_m)
+    lethal = inflate(occ, radius_m=inflation_radius_m, resolution_m=resolution_m)
 
-    # Replanejamento Global Dinamico (A* Online) com frequencia 1 Hz (APPLR / move_base)
-    step_dt_val = getattr(env, "step_dt", 0.04)
-    dt = float(step_dt_val) if isinstance(step_dt_val, (int, float)) else 0.04
-    root_lin_vel = getattr(getattr(robot.data, "root_lin_vel_w", None), "torch", None)
-    if isinstance(root_lin_vel, torch.Tensor):
-        lin_vel = torch.norm(root_lin_vel[:, :2], dim=-1)
-    else:
-        lin_vel = torch.zeros(num_envs, device=env.device)
+    target_pos_local = target.data.root_pos_w.torch[:, :2] - origins
+    robot_pos_local = robot.data.root_pos_w.torch[:, :2] - origins
 
-    is_stalled = (lin_vel < 0.05) & (robot_pos_local[:, 1] < 5.5) & (robot_pos_local[:, 1] > -3.2)
-    env._barn_stall_duration_s = torch.where(
-        is_stalled, env._barn_stall_duration_s + dt, torch.zeros_like(env._barn_stall_duration_s)
-    )
+    goal_cells = xy_to_cell(target_pos_local, origin_xy, resolution_m)
+    start_cells = xy_to_cell(robot_pos_local, origin_xy, resolution_m)
+    dist = distance_field(lethal, goal_cells, resolution_m=resolution_m, start_cells=start_cells)
 
-    if not isinstance(getattr(env, "_barn_replan_timer_s", None), torch.Tensor):
-        env._barn_replan_timer_s = torch.zeros(num_envs, device=env.device)
-    env._barn_replan_timer_s += dt
-
-    need_replan = (
-        (min_dist_to_path > 0.35)
-        | (env._barn_stall_duration_s > 0.5)
-    ) & (robot_pos_local[:, 1] < 5.8) & (robot_pos_local[:, 1] > -3.2)
-
-    replan_envs = torch.where(need_replan)[0]
-    if len(replan_envs) > 0:
-        from rl_nav.tasks.nav.planner import plan_astar_2d
-
-        for e in replan_envs.tolist():
-            w_id = int(world_ids[e].item())
-            n_cyl = int(dataset.cylinder_counts[w_id].item())
-            cyls = dataset.cylinder_positions_local[w_id, :n_cyl, :2].cpu().numpy()
-            r_pos = (float(robot_pos_local[e, 0].item()), float(robot_pos_local[e, 1].item()))
-            new_path_np = plan_astar_2d(cyls, r_pos, (0.0, 6.5), inflation_radius=inflation_radius_m)
-            if new_path_np is not None and len(new_path_np) >= 2:
-                print(f"[REPLAN] Mundo {w_id} replanejou a partir de ({r_pos[0]:.2f}, {r_pos[1]:.2f}) -> {len(new_path_np)} pontos")
-                new_p_tensor = torch.tensor(new_path_np, device=env.device, dtype=torch.float32)
-                max_pts = paths.shape[1]
-                if len(new_p_tensor) < max_pts:
-                    pad = new_p_tensor[-1:].repeat(max_pts - len(new_p_tensor), 1)
-                    resampled_p = torch.cat([new_p_tensor, pad], dim=0)
-                else:
-                    sub_idx = torch.linspace(0, len(new_p_tensor) - 1, max_pts, device=env.device).long()
-                    resampled_p = new_p_tensor[sub_idx]
-                paths[e] = resampled_p
-
-                if hasattr(env, "_active_path_clearance") and isinstance(env._active_path_clearance, torch.Tensor):
-                    cyl_t = dataset.cylinder_positions_local[w_id, :n_cyl, :2]
-                    if n_cyl > 0:
-                        d_cyl = torch.min(torch.norm(resampled_p.unsqueeze(1) - cyl_t.unsqueeze(0), dim=-1) - 0.075, dim=1).values
-                    else:
-                        d_cyl = torch.full((max_pts,), 10.0, device=env.device)
-                    d_wall = 1.75 - torch.abs(resampled_p[:, 0])
-                    env._active_path_clearance[e] = torch.minimum(d_cyl, d_wall)
-
-            env._barn_replan_timer_s[e] = 0.0
-            env._barn_stall_duration_s[e] = 0.0
-
-        diff_path = paths - robot_pos_local.unsqueeze(1)
-        dist_sq = torch.sum(diff_path * diff_path, dim=-1)
-        closest_idx = torch.argmin(dist_sq, dim=-1)
-
-    # Determina o avanco (lookahead) em passos da rota com antecipacao de gargalos
     if adaptive_lookahead:
-        clearance_list = []
-        if hasattr(env.scene, "sensors") and sensor_cfg.name in env.scene.sensors:
-            from rl_nav.tasks.nav.mdp.clearance import compute_directional_clearances
+        from rl_nav.tasks.nav.mdp.clearance import compute_directional_clearances
 
-            sensor = env.scene.sensors[sensor_cfg.name]
-            d_ahead, d_side = compute_directional_clearances(sensor, robot)
-            clearance_list.append(torch.minimum(d_ahead, d_side))
-
-        if anticipate_bottlenecks:
-            if hasattr(env, "_active_path_clearance") and isinstance(env._active_path_clearance, torch.Tensor):
-                path_clr = env._active_path_clearance
-            elif hasattr(dataset, "reference_path_clearance"):
-                path_clr = dataset.reference_path_clearance[world_ids]
-            else:
-                path_clr = None
-
-            if path_clr is not None:
-                max_p_idx = path_clr.shape[1] - 1
-                horizon_offsets = torch.arange(
-                    anticipation_horizon_steps + 1, device=env.device, dtype=torch.long
-                ).unsqueeze(0)
-                eval_indices = torch.clamp(closest_idx.unsqueeze(1) + horizon_offsets, max=max_p_idx)
-                path_clr_ahead = torch.gather(path_clr, 1, eval_indices)
-                min_path_clr = torch.min(path_clr_ahead, dim=-1).values
-                net_path_clr = torch.clamp(min_path_clr - robot_half_width_m, min=0.0)
-                clearance_list.append(net_path_clr)
-
-        if len(clearance_list) > 0:
-            effective_clearance = torch.stack(clearance_list, dim=-1).min(dim=-1).values
-        else:
-            effective_clearance = torch.full((num_envs,), clearance_high_m, device=env.device)
-
-        ratio = ((effective_clearance - clearance_low_m) / (clearance_high_m - clearance_low_m)).clamp(0.0, 1.0)
-
-        # Antecipacao de curvatura da rota (reduz lookahead antes de curvas fechadas para a rede desacelerar naturalmente)
-        if paths is not None and paths.shape[1] > 2:
-            max_p_idx = paths.shape[1] - 1
-            horizon_offsets = torch.arange(
-                anticipation_horizon_steps + 1, device=env.device, dtype=torch.long
-            ).unsqueeze(0)
-            eval_indices = torch.clamp(closest_idx.unsqueeze(1) + horizon_offsets, max=max_p_idx)
-            eval_pts = paths.gather(1, eval_indices.unsqueeze(-1).expand(-1, -1, 2))
-            seg_vectors = eval_pts[:, 1:] - eval_pts[:, :-1]
-            seg_headings = torch.atan2(seg_vectors[..., 1], seg_vectors[..., 0])
-            d_heading = math_utils.wrap_to_pi(seg_headings - seg_headings[:, :1]).abs()
-            max_turn = torch.max(d_heading, dim=-1).values
-            turn_ratio = torch.clamp(1.0 - (max_turn - 0.35) / 0.8, min=0.0, max=1.0)
-            ratio = torch.minimum(ratio, turn_ratio)
-
-        step_advance = torch.round(min_lookahead_steps + ratio * (max_lookahead_steps - min_lookahead_steps)).long()
+        d_ahead, d_side = compute_directional_clearances(sensor, robot)
+        min_clearance = torch.minimum(d_ahead, d_side)
+        ratio = ((min_clearance - clearance_low_m) / (clearance_high_m - clearance_low_m)).clamp(0.0, 1.0)
+        steps = torch.round(min_lookahead_steps + ratio * (max_lookahead_steps - min_lookahead_steps)).long()
     else:
-        step_advance = torch.full((num_envs,), lookahead_steps, device=env.device, dtype=torch.long)
-
-    max_idx = paths.shape[1] - 1
-    target_idx = torch.clamp(closest_idx + step_advance, max=max_idx)
+        steps = lookahead_steps
 
     env_idx = torch.arange(num_envs, device=env.device)
-    ref_waypoint = paths[env_idx, target_idx]
+    start_row = start_cells[:, 0].clamp(0, height - 1)
+    start_col = start_cells[:, 1].clamp(0, width - 1)
+    is_inf = torch.isinf(dist[env_idx, start_row, start_col])
 
-    diff_w = torch.cat([ref_waypoint - robot_pos_local, torch.zeros((num_envs, 1), device=env.device)], dim=-1)
+    if is_inf.any():
+        occ[is_inf] = False
+        mark_hits(occ, hits_local, valid, origin_xy, resolution_m)
+        lethal = inflate(occ, radius_m=inflation_radius_m, resolution_m=resolution_m)
+        dist = distance_field(lethal, goal_cells, resolution_m=resolution_m, start_cells=start_cells)
+        is_inf = torch.isinf(dist[env_idx, start_row, start_col])
+
+    waypoint_cells = descend(dist, start_cells, num_steps=steps)
+    waypoint_local = cell_to_xy(waypoint_cells, origin_xy, resolution_m)
+
+    if is_inf.any():
+        target_dir = target_pos_local - robot_pos_local
+        target_norm = torch.norm(target_dir, dim=-1, keepdim=True).clamp(min=1e-3)
+        if isinstance(steps, torch.Tensor):
+            fallback_dist = (steps.float() * resolution_m).unsqueeze(-1)
+        else:
+            fallback_dist = float(steps) * resolution_m
+        fallback_local = robot_pos_local + (target_dir / target_norm) * fallback_dist
+        waypoint_local = torch.where(is_inf.unsqueeze(-1), fallback_local, waypoint_local)
+
+    diff_w = torch.cat([waypoint_local - robot_pos_local, torch.zeros((num_envs, 1), device=env.device)], dim=-1)
     waypoint_b = math_utils.quat_apply_inverse(robot.data.root_quat_w.torch, diff_w)[:, :2]
     res = torch.nan_to_num(waypoint_b, nan=0.0)
     env._barn_cached_local_goal = res
-    env._barn_cached_local_goal_w = ref_waypoint
+    env._barn_cached_local_goal_w = waypoint_local
     return res
-
-
-def local_path_horizon_in_robot_frame(
-    env: ManagerBasedRLEnv,
-    robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
-    horizon_steps: tuple[int, ...] = (2, 4, 6),
-) -> torch.Tensor:
-    """Horizonte multi-waypoint egocentrico ao longo da rota global A* (Pokle et al., ICRA 2019; Kastner et al., IROS 2022).
-
-    Retorna tensor (num_envs, 2 * len(horizon_steps)) contendo as coordenadas [x_1, y_1, ..., x_H, y_H]
-    dos H waypoints futuros expressos no referencial do robo.
-    """
-    from rl_nav.tasks.nav.barn_loader import load_barn_dataset_tensors
-
-    num_envs = env.num_envs
-    robot: Articulation = env.scene[robot_cfg.name]
-    dataset = load_barn_dataset_tensors(device=env.device)
-
-    world_ids = getattr(env, "barn_world_ids", None)
-    if not isinstance(world_ids, torch.Tensor):
-        world_ids = torch.zeros(num_envs, device=env.device, dtype=torch.long)
-
-    active_paths = getattr(env, "_active_global_paths", None)
-    if isinstance(active_paths, torch.Tensor) and active_paths.shape == dataset.reference_paths_local[world_ids].shape:
-        paths = active_paths
-    else:
-        paths = dataset.reference_paths_local[world_ids]
-
-    robot_pos_local = robot.data.root_pos_w.torch[:, :2] - env.scene.env_origins[:, :2]
-    diff_path = paths - robot_pos_local.unsqueeze(1)
-    dist_sq = torch.sum(diff_path * diff_path, dim=-1)
-    closest_idx = torch.argmin(dist_sq, dim=-1)
-
-    max_idx = paths.shape[1] - 1
-    env_idx = torch.arange(num_envs, device=env.device)
-    r_quat = robot.data.root_quat_w.torch
-
-    horizon_b = []
-    for step_offset in horizon_steps:
-        wp_idx = torch.clamp(closest_idx + int(step_offset), max=max_idx)
-        wp_local = paths[env_idx, wp_idx]
-        diff_w = torch.cat([wp_local - robot_pos_local, torch.zeros((num_envs, 1), device=env.device)], dim=-1)
-        wp_b = math_utils.quat_apply_inverse(r_quat, diff_w)[:, :2]
-        horizon_b.append(wp_b)
-
-    res = torch.cat(horizon_b, dim=-1)
-    return torch.nan_to_num(res, nan=0.0)
 
 
 def privileged_reference_path_critic_features(
     env: ManagerBasedRLEnv,
     robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
 ) -> torch.Tensor:
-    """Features do caminho A* de referência do dataset BARN para o crítico assimétrico (Pinto et al., RSS 2018).
-
-    Retorna tensor (num_envs, 5) com:
-    - [0]: Distância restante ao longo do caminho ótimo até a chegada (normalizada por 10 m).
-    - [1:3]: Vetor tangente da rota ótima no ponto mais próximo expresso no frame do robô [tx_b, ty_b].
-    - [3:5]: Vetor de deslocamento lateral em relação ao ponto mais próximo da rota [dx_b, dy_b].
-    """
+    """Features do caminho A* de referencia do dataset BARN exclusivas para o critico assimetrico (Pinto et al., RSS 2018)."""
     from rl_nav.tasks.nav.barn_loader import load_barn_dataset_tensors
 
     dataset = load_barn_dataset_tensors(device=env.device)
@@ -389,14 +243,7 @@ def privileged_reference_path_critic_features(
     if not isinstance(world_ids, torch.Tensor):
         world_ids = torch.zeros(num_envs, device=env.device, dtype=torch.long)
 
-    if (
-        hasattr(env, "_active_global_paths")
-        and env._active_global_paths is not None
-        and env._active_global_paths.shape == dataset.reference_paths_local[world_ids].shape
-    ):
-        paths = env._active_global_paths
-    else:
-        paths = dataset.reference_paths_local[world_ids]
+    paths = dataset.reference_paths_local[world_ids]
     arclength = dataset.reference_path_arclength[world_ids]
     optimal_length = dataset.optimal_path_lengths[world_ids]
 
@@ -422,4 +269,3 @@ def privileged_reference_path_critic_features(
 
     features = torch.cat([remaining_dist, tangent_b, offset_b], dim=-1)
     return torch.nan_to_num(features, nan=0.0)
-

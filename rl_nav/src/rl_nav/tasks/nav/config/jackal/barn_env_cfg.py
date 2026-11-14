@@ -4,18 +4,13 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
-# Adaptacao procedural do benchmark BARN (300 mundos gerados por automatos
-# celulares) para validacao e treinamento paralelizado em GPU no Isaac Lab.
-#
-# Referencias Oficiais:
-# - Perille, D., Truong, A., Xiao, X., & Stone, P., "Benchmarking Metric Ground
-#   Navigation", IEEE SSRR 2020.
-# - Xiao, X. et al., "APPLR: Adaptive Planner Parameter Learning from
-#   Reinforcement", IEEE RA-L / ICRA 2021.
-# ==============================================================================
+
+"""Configuracao procedural do benchmark BARN (300 mundos) no Isaac Lab.
+
+Referencias:
+- Perille et al., "Benchmarking Metric Ground Navigation", IEEE SSRR 2020.
+- Xiao et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", IEEE RA-L / ICRA 2021.
+"""
 
 import math
 
@@ -43,10 +38,8 @@ from rl_nav.tasks.nav.barn_loader import (
     BARN_CYLINDER_RADIUS,
     BARN_GOAL_XY,
     BARN_START_XY,
-    BARN_TEST_WORLDS,
     BARN_TRAIN_WORLDS,
     MAX_BARN_CYLINDERS,
-    NUM_BARN_WORLDS,
     PARKED_Z,
     default_parked_xy,
 )
@@ -55,7 +48,6 @@ from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg, NewtonShapeCfg
 
 from .env_cfg import (
     ActionsCfg,
-    MOPPOObservationsCfg,
     NavPhysicsCfg,
     ObservationsCfg,
     RewardsCfg,
@@ -263,8 +255,8 @@ class BarnObservationsCfg(ObservationsCfg):
         local_goal = ObsTerm(
             func=mdp.online_local_goal_in_robot_frame,
             params={
-                "min_lookahead_steps": 2,
-                "max_lookahead_steps": 5,
+                "min_lookahead_steps": 4,
+                "max_lookahead_steps": 10,
                 "clearance_low_m": 0.10,
                 "clearance_high_m": 0.40,
             },
@@ -333,7 +325,6 @@ class BarnTerminationsCfg(TerminationsCfg):
     )
 
 
-
 @configclass
 class BarnActionsCfg(ActionsCfg):
     """Acoes de navegacao com limites nominais do Clearpath Jackal no benchmark BARN."""
@@ -344,13 +335,13 @@ class BarnActionsCfg(ActionsCfg):
         wheel_right_joint_name=".*right_wheel.*",
         wheel_radius=0.098,
         wheel_base=0.3755,
-        min_linear_velocity=0.10,
+        min_linear_velocity=-0.20,
         max_linear_velocity=2.0,
         max_angular_velocity=2.0,
         max_linear_acceleration=2.5,
         max_angular_acceleration=8.0,
-        enable_dwa_filter=True,
-        enable_recovery=True,
+        enable_dwa_filter=False,
+        enable_recovery=False,
         recovery_stall_thresh_s=0.5,
         recovery_backup_duration_s=1.8,
         recovery_backup_vel=-0.25,

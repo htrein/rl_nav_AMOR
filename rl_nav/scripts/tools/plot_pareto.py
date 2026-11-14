@@ -3,30 +3,12 @@
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E FORMULACAO TEORICA (FIGURA 4 - AMOR, ACM SIGGRAPH 2025):
-# Avaliacao rigorosa da Fronteira de Pareto (Pareto Front - PF) para a politica
-# multiobjetivo MOPPO condicionada a preferencias w in Delta^K.
-#
-# Metodologia alinhada a Alegre et al. (SIGGRAPH 2025) e Yang et al. (NeurIPS 2019):
-# 1. Retorno vetorial descontado de Bellman: J(w) = E[ sum_{t=0}^T gamma^t r_t ] (gamma = 0.99)
-#    eliminando qualquer distorcao de horizonte/duracao do episodio.
-# 2. Metricas fisicas e normalizadas no intervalo [0, 1] no padrao AMOR:
-#    - Navigation Tracking: projecao de velocidade linear e avanco ao alvo.
-#    - Safety Clearance: distancia normalizada aos obstaculos (1.0 = livre, 0.0 = colidindo).
-#    - Smoothness: exp(- ||Delta a||_2^2) (suavidade analitica exponencial de acao).
-# 3. Identificacao da Fronteira de Pareto 2D em cada plano de trade-off via dominancia
-#    de Pareto, tracando a envolvente convexa sobre a nuvem de densidade dos rollouts.
-# 4. Marcador 'X' para a configuracao de pesos uniformes w = [1/K, ..., 1/K].
-# ==============================================================================
 
 import argparse
 import csv
 import glob
 import json
 import os
-import sys
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -55,7 +37,6 @@ from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg
 from isaaclab_rl.entrypoints.backends.train_rsl_rl import check_rsl_rl_version, handle_deprecated_rsl_rl_cfg
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, create_rsl_rl_runner
 
-import rl_nav.tasks.nav.config.husky
 from rl_nav.tasks.nav.config.husky.agents.moppo_cfg import HuskyMOPPORunnerCfg
 from rl_nav.tasks.nav.config.husky.env_cfg import HuskyNavMOPPOEnvCfg
 

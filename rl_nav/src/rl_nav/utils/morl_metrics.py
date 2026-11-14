@@ -4,23 +4,6 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E FORMULACAO ANALITICA:
-# Modulo de metricas e utilitarios analiticos de MORL (Multi-Objective RL).
-# Implementa calculos formais baseados em Alegre et al. (JAAMAS 2026):
-# 1. Lower Confidence Bound (uGPI LCB) baseado na distribuicao t de Student (Eq. 12).
-# 2. Enumeracao de corner weights no simplex de Pareto (Definicao 1 e Teorema 1).
-# 3. Expected Utility (EU) e Maximum Utility Loss (MUL) (Secao 5).
-# 4. Operador de selecao de politicas via Generalized Policy Improvement (Eq. 77).
-#
-# Referencias:
-# - Alegre et al., "Generalized policy improvement for efficient and robust
-#   multi-objective reinforcement learning", Autonomous Agents and Multi-Agent
-#   Systems (JAAMAS), 40:12, 2026.
-# - Roijers, D. M., "Multi-objective decision-theoretic planning", PhD thesis,
-#   University of Amsterdam, 2016.
-# ==============================================================================
 
 import math
 import torch

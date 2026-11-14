@@ -6,7 +6,6 @@ from __future__ import annotations
 # SPDX-License-Identifier: BSD-3-Clause
 
 import math
-import pytest
 import torch
 
 from rl_nav.utils.morl_metrics import (

@@ -3,24 +3,17 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
-# Procedimento de amostragem de vetor de preferencias w in Delta^K via distribuicao
-# de Dirichlet w ~ Dir(alpha) para cobertura da Fronteira de Pareto.
-#
-# Referencia:
-# - Alegre, L. N. et al., "AMOR: Adapting Multi-Objective Reinforcement Learning
-#   for Character Animation and Locomotion", ACM Transactions on Graphics (TOG),
-#   Proceedings of ACM SIGGRAPH 2025, Secao 4 ("Algorithmic Extensions - MOPPO").
-# - Yang, R., Sun, X., & Narasimhan, K., "A Generalized Algorithm for Multi-Objective
-#   Reinforcement Learning and Policy Adaptation", NeurIPS 2019.
-# ==============================================================================
+
+"""Eventos de reset para amostragem de preferencias de Pareto e posicionamento BARN.
+
+Referencias:
+- Alegre, L. N. et al., "AMOR", ACM TOG / SIGGRAPH 2025.
+- Yang, R., Sun, X., & Narasimhan, K., NeurIPS 2019.
+"""
 
 import torch
 from typing import TYPE_CHECKING
 
-from isaaclab.managers import SceneEntityCfg
 from rl_nav.tasks.nav.barn_loader import (
     MAX_BARN_CYLINDERS,
     NUM_BARN_WORLDS,
@@ -48,13 +41,6 @@ def sample_preference_vector(
     - 'corner_weights': Amostragem uniforme sobre vertices e corner weights do simplex de Pareto
       para maximizar a reducao da perda de utilidade (Alegre et al., JAAMAS 2026, Teorema 1).
     - 'extreme_weights': Amostragem estrita apenas nos vertices puros canonicos (e_1, ..., e_K).
-
-    Args:
-        env: Instancia do ambiente ManagerBasedRLEnv.
-        env_ids: Indices dos ambientes a serem reamostrados no reset. Se None, aplica a todos.
-        alpha: Parametros de concentracao da distribuicao de Dirichlet (K dimensoes).
-        sampling_mode: Modo de amostragem ('dirichlet', 'corner_weights', 'extreme_weights').
-        corner_weights: Lista opcional de vetores de peso de suporte customizados.
     """
     if env_ids is None:
         env_ids = slice(None)
@@ -88,7 +74,7 @@ def sample_preference_vector(
         if corner_weights is not None:
             pool = torch.tensor(corner_weights, device=env.device, dtype=torch.float32)
         else:
-            include_midpoints = (sampling_mode == "corner_weights")
+            include_midpoints = sampling_mode == "corner_weights"
             pool = generate_corner_weights(
                 num_objectives=num_objectives,
                 include_edge_midpoints=include_midpoints,
@@ -97,7 +83,6 @@ def sample_preference_vector(
         sampled_indices = torch.randint(0, pool.shape[0], (n_samples,), device=env.device)
         sampled_weights = pool[sampled_indices]
     else:
-        # Modo padrao 'dirichlet'
         alpha_tensor = torch.tensor(alpha, device=env.device, dtype=torch.float32)
         dist = torch.distributions.dirichlet.Dirichlet(alpha_tensor)
         sampled_weights = dist.sample((n_samples,))
@@ -139,7 +124,6 @@ def reset_barn_world(
     if not isinstance(getattr(env, "barn_world_ids", None), torch.Tensor):
         env.barn_world_ids = torch.zeros(env.num_envs, device=env.device, dtype=torch.long)
 
-
     fixed_ids = getattr(env, "fixed_barn_world_ids", None)
     if isinstance(fixed_ids, torch.Tensor):
         env.barn_world_ids[resolved_env_ids] = fixed_ids[resolved_env_ids].to(device=env.device, dtype=torch.long)
@@ -159,12 +143,6 @@ def reset_barn_world(
     local_positions = dataset.cylinder_positions_local[world_ids]
     world_positions = local_positions + env.scene.env_origins[resolved_env_ids].unsqueeze(1)
 
-    if hasattr(env, "_active_global_paths") and isinstance(env._active_global_paths, torch.Tensor):
-        env._active_global_paths[resolved_env_ids] = dataset.reference_paths_local[world_ids]
-    if hasattr(env, "_barn_stall_duration_s") and isinstance(env._barn_stall_duration_s, torch.Tensor):
-        env._barn_stall_duration_s[resolved_env_ids] = 0.0
-    if hasattr(env, "_barn_replan_timer_s") and isinstance(env._barn_replan_timer_s, torch.Tensor):
-        env._barn_replan_timer_s[resolved_env_ids] = 0.0
 
     if isinstance(getattr(env, "_barn_shape_transform", None), torch.Tensor):
         shape_tf = env._barn_shape_transform

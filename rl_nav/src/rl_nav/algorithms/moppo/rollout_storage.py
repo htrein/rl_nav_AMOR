@@ -3,17 +3,13 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO:
-# Extensao minima de RolloutStorage para tensores multiobjetivo em GPU.
-#
-# Referencias:
-# - Alegre et al., "AMOR: Adapting Multi-Objective Reinforcement Learning
-#   for Character Animation and Locomotion", ACM SIGGRAPH 2025 (Secao 4).
-# - Rudin et al., "Learning to Walk in Minutes Using Massively Parallel Deep
-#   Reinforcement Learning", CoRL 2022.
-# ==============================================================================
+
+"""Extensao de RolloutStorage para tensores multiobjetivo em GPU.
+
+Referencias:
+- Alegre et al., "AMOR", ACM TOG / SIGGRAPH 2025 (Secao 4).
+- Rudin et al., CoRL 2022.
+"""
 
 import torch
 from rsl_rl.storage.rollout_storage import RolloutStorage
@@ -34,7 +30,6 @@ class MOPPORolloutStorage(RolloutStorage):
         super().__init__("rl", num_envs, num_transitions_per_env, obs, actions_shape, device)
         self.num_objectives = num_objectives
 
-        # Redimensiona tensores para suportar as K componentes da fronteira de Pareto
         self.rewards = torch.zeros(num_transitions_per_env, num_envs, num_objectives, device=self.device)
         self.values = torch.zeros(num_transitions_per_env, num_envs, num_objectives, device=self.device)
         self.returns = torch.zeros(num_transitions_per_env, num_envs, num_objectives, device=self.device)

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import gymnasium as gym
 from . import agents
-from .husky_cfg import HUSKY_CFG
 
 # Tarefa monobijetivo padrao (PPO convencional)
 gym.register(

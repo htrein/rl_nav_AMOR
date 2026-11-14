@@ -3,14 +3,6 @@
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
-# Gerador de graficos no estilo da Figura 8 do artigo AMOR (Alegre et al.,
-# ACM TOG / SIGGRAPH 2025): Filmstrip de snapshots de navegacao no topo
-# sincronizado com subplots empilhados da adaptacao dinamica dos pesos de
-# preferencia w_t e variaveis de atuacao / folga fisica no benchmark BARN.
-# ==============================================================================
 
 import argparse
 import math
@@ -34,56 +26,8 @@ import rosbag2_py
 from rclpy.serialization import deserialize_message
 from rosidl_runtime_py.utilities import get_message
 
+from analyze_barn_bag import get_jackal_footprint_corners, load_world_cylinders, quat_to_yaw
 
-def quat_to_yaw(qx: float, qy: float, qz: float, qw: float) -> float:
-    siny_cosp = 2.0 * (qw * qz + qx * qy)
-    cosy_cosp = 1.0 - 2.0 * (qy * qy + qz * qz)
-    return math.atan2(siny_cosp, cosy_cosp)
-
-
-def get_jackal_footprint_corners(x: float, y: float, yaw: float) -> np.ndarray:
-    half_l = 0.508 / 2.0
-    half_w = 0.430 / 2.0
-    local_corners = np.array([
-        [half_l, half_w],
-        [half_l, -half_w],
-        [-half_l, -half_w],
-        [-half_l, half_w],
-    ])
-    c, s = math.cos(yaw), math.sin(yaw)
-    rot = np.array([[c, -s], [s, c]])
-    return local_corners @ rot.T + np.array([x, y])
-
-
-def load_world_cylinders(world_idx: int) -> np.ndarray:
-    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
-    grid_path = os.path.join(repo_root, "assets", "data", "barn", "BARN_dataset", "grid_files", f"grid_{world_idx}.npy")
-    if not os.path.isfile(grid_path):
-        return np.zeros((0, 2), dtype=np.float32)
-
-    grid = np.load(grid_path)
-    cell_size = 0.15
-    r_upper = -29 * cell_size - 0.075
-    c_lower = 0.075
-    c_upper = 0.075 + 5.0
-    c_field = c_lower + cell_size
-    while c_field <= c_upper:
-        c_field += cell_size
-
-    shift_x, shift_y = 2.25, -6.50
-    coords = []
-    rows, cols = grid.shape
-    for r in range(1, rows - 1):
-        for c in range(cols):
-            if grid[r, c] == 1:
-                surrounded = (
-                    0 < r < rows - 1
-                    and 0 < c < cols - 1
-                    and np.all(grid[r - 1 : r + 2, c - 1 : c + 2] == 1)
-                )
-                if not surrounded:
-                    coords.append((r_upper + r * cell_size + shift_x, c_field + c * cell_size + shift_y))
-    return np.asarray(coords, dtype=np.float32)
 
 
 def draw_arena_snapshot(ax, cylinders, ref_arr, x, y, yaw, title, box_color):

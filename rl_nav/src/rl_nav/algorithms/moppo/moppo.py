@@ -3,21 +3,14 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-#
-# ==============================================================================
-# ATRIBUICAO E FORMULACAO ANALITICA:
-# Subclasse minima de PPO (RSL-RL) para Multi-Objective PPO (MOPPO).
-# Reutiliza o loop de otimizacao, atualizacao de normalizadores e clipping do PPO original,
-# modificando exclusivamente o dimensionamento do critico vetorial e a projecao de vantagens.
-#
-# Referencias:
-# - Alegre et al., "AMOR: Adapting Multi-Objective Reinforcement Learning for Character
-#   Animation and Locomotion", ACM SIGGRAPH 2025 (Secao 4, Eq. 4 e 5).
-# - Yang et al., "A Generalized Algorithm for Multi-Objective Reinforcement Learning
-#   and Policy Adaptation", NeurIPS 2019.
-# - Rudin et al., "Learning to Walk in Minutes Using Massively Parallel Deep
-#   Reinforcement Learning", CoRL 2022.
-# ==============================================================================
+
+"""Subclasse de PPO (RSL-RL) para Multi-Objective PPO (MOPPO).
+
+Referencias:
+- Alegre et al., "AMOR", ACM TOG / SIGGRAPH 2025 (Secao 4, Eq. 4 e 5).
+- Yang et al., NeurIPS 2019.
+- Rudin et al., CoRL 2022.
+"""
 
 import inspect
 import math
@@ -97,7 +90,6 @@ class MOPPO(PPO):
         alg_cfg = resolve_rnd_config(alg_cfg, obs, cfg["obs_groups"], env)
         alg_cfg = resolve_symmetry_config(alg_cfg, env)
 
-        # Inicializa politica pi(a | s, w) e critico vetorial V(s, w) in R^K
         actor_params = inspect.signature(actor_class.__init__).parameters
         actor_kwargs = {k: v for k, v in actor_cfg.items() if k in actor_params}
         actor = actor_class(obs, cfg["obs_groups"], "actor", env.num_actions, **actor_kwargs).to(device)
@@ -111,7 +103,6 @@ class MOPPO(PPO):
         critic = critic_class(obs, cfg["obs_groups"], "critic", num_objectives, **critic_kwargs).to(device)
         print(f"Critic Model (K={num_objectives}): {critic}")
 
-        # Buffer multiobjetivo
         storage = MOPPORolloutStorage(env.num_envs, cfg["num_steps_per_env"], obs, [env.num_actions], num_objectives, device)
 
         alg = cls(
@@ -135,13 +126,11 @@ class MOPPO(PPO):
         extras: dict[str, torch.Tensor],
     ) -> None:
         """Extrai decomposicao vetorial do RewardManager e registra no buffer de transicao."""
-        # 1. Preferencias ativas w in Delta^K
         if self.env is not None and hasattr(self.env.unwrapped, "preference_vector"):
             self.transition.preferences = self.env.unwrapped.preference_vector
         else:
             self.transition.preferences = obs["policy"][:, -self.num_objectives:]
 
-        # 2. Decomposicao dos K objetivos a partir do RewardManager
         if self.env is not None and hasattr(self.env.unwrapped, "reward_manager"):
             rm = self.env.unwrapped.reward_manager
             step_rewards = rm._step_reward
@@ -162,7 +151,6 @@ class MOPPO(PPO):
 
         self.transition.dones = dones
 
-        # 3. Bootstrapping em caso de time outs
         if "time_outs" in extras:
             time_outs = extras["time_outs"].unsqueeze(-1).to(self.device).float()
             self.transition.rewards += self.gamma * (self.transition.values * time_outs)
@@ -187,11 +175,8 @@ class MOPPO(PPO):
             vector_advantage = delta + next_is_not_terminal * (self.gamma * self.lam) * vector_advantage
             st.returns[step] = vector_advantage + st.values[step]
 
-        # Escalarizacao analitica (Alegre et al., SIGGRAPH 2025, Eq. 4-5)
         raw_advantages = st.returns - st.values
         if self.use_ugpi_lcb:
-            # Penalizacao por incerteza epistemica unilateral (Alegre et al., JAAMAS 2026, Eq. 12 e Teorema 6)
-            # Reduz a superestimacao amostral da vantagem vetorial antes da projecao no simplex
             adv_std = raw_advantages.std(dim=0, keepdim=True)
             raw_advantages = compute_ugpi_lcb(
                 mean=raw_advantages,
