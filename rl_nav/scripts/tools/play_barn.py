@@ -24,7 +24,8 @@ parser.add_argument("--checkpoint", type=str, default="latest", help="Caminho pa
 parser.add_argument("--real-time", action="store_true", default=True, help="Sincroniza a simulacao com o tempo real (25 Hz).")
 parser.add_argument("--ros2", action="store_true", default=False, help="Habilita publicacao de topicos nativos via ROS 2 Relay.")
 parser.add_argument("--record-bag", type=str, default=None, metavar="BAG_PATH", help="Caminho para gravacao automatica do ROS 2 bag (ativa --ros2).")
-parser.add_argument("--max-episodes", type=int, default=None, help="Numero maximo de episodios (padrao: 1 se --record-bag, senao continuo).")
+parser.add_argument("--record-video", type=str, default=None, metavar="VIDEO_PATH", help="Caminho para gravacao de video MP4 da simulacao 3D.")
+parser.add_argument("--max-episodes", type=int, default=None, help="Numero maximo de episodios (padrao: 1 se --record-bag ou --record-video, senao continuo).")
 parser.add_argument("--pose-jitter", action="store_true", default=False, help="Aplica variacao na pose inicial nos episodios subsequentes (ep >= 1).")
 AppLauncher.add_app_launcher_args(parser)
 parser.set_defaults(visualizer="kit")
@@ -32,8 +33,10 @@ parser.set_defaults(visualizer="kit")
 args_cli = parser.parse_args()
 if args_cli.record_bag is not None:
     args_cli.ros2 = True
-    if args_cli.max_episodes is None:
-        args_cli.max_episodes = 1
+if args_cli.record_video is not None:
+    args_cli.enable_cameras = True
+if (args_cli.record_bag is not None or args_cli.record_video is not None) and args_cli.max_episodes is None:
+    args_cli.max_episodes = 1
 
 app_launcher = AppLauncher(args_cli)
 simulation_app = app_launcher.app
@@ -59,7 +62,15 @@ def resolve_checkpoint(path: str) -> str:
     )
     if not models:
         raise FileNotFoundError("Nenhum checkpoint encontrado em logs/rsl_rl/jackal_barn_hlp/.")
-    return models[-1]
+    for m in reversed(models):
+        try:
+            ckpt = torch.load(m, map_location="cpu")
+            w = ckpt.get("actor_state_dict", {}).get("mlp.0.weight", None)
+            if w is not None and w.shape[1] == 738:
+                return os.path.abspath(m)
+        except Exception:
+            continue
+    return os.path.abspath(models[-1])
 
 
 def main():
@@ -152,10 +163,32 @@ def main():
     last_micro_time = time.time()
     sent_static_map = [False]
 
+    video_writer = None
+    video_path = None
+    telemetry_path = None
+    telemetry_data = {
+        "times": [],
+        "weights": [],
+        "clearances": [],
+        "clearances_ahead": [],
+        "clearances_side": [],
+        "poses": [],
+        "vels": [],
+        "status": [],
+    }
+    viz = env.sim.visualizers[0] if getattr(env.sim, "visualizers", None) else None
+
+    if args_cli.record_video:
+        import imageio
+        import numpy as np
+
+        video_path = os.path.abspath(args_cli.record_video)
+        os.makedirs(os.path.dirname(video_path), exist_ok=True)
+        telemetry_path = os.path.splitext(video_path)[0] + "_telemetry.npz"
+        print(f"[INFO] Gravacao de video 3D habilitada em: {video_path}")
+
     def micro_step_callback(llp_action, succ=None, coll=None, time_out=None):
-        nonlocal last_micro_time
-        if client_sock is None:
-            return
+        nonlocal last_micro_time, video_writer
         t_now = time.time()
         sim_time = env._elapsed_time_s[0].item()
         pos = (robot.data.root_pos_w.torch[0, :3] - env.scene.env_origins[0, :3]).cpu().numpy().tolist()
@@ -212,14 +245,29 @@ def main():
             "reference_path": ref_path_pts,
             "status": step_status,
         }
-        if not sent_static_map[0]:
-            payload["cylinders"] = cyl_xy
-            sent_static_map[0] = True
+        if client_sock is not None:
+            if not sent_static_map[0]:
+                payload["cylinders"] = cyl_xy
+                sent_static_map[0] = True
+            try:
+                client_sock.sendto(json.dumps(payload).encode("utf-8"), relay_addr)
+            except OSError:
+                pass
 
-        try:
-            client_sock.sendto(json.dumps(payload).encode("utf-8"), relay_addr)
-        except OSError:
-            pass
+        if args_cli.record_video and viz is not None:
+            frame = viz.render_rgb_array()
+            if frame is not None:
+                if video_writer is None:
+                    video_writer = imageio.get_writer(video_path, fps=25)
+                video_writer.append_data(frame)
+                telemetry_data["times"].append(sim_time)
+                telemetry_data["weights"].append(hlp_pref)
+                telemetry_data["clearances"].append(clearance)
+                telemetry_data["clearances_ahead"].append(d_ahead_val)
+                telemetry_data["clearances_side"].append(d_side_val)
+                telemetry_data["poses"].append(pos[:2])
+                telemetry_data["vels"].append([lin_vel_b[0], ang_vel_b[2]])
+                telemetry_data["status"].append(step_status)
 
         if args_cli.real_time:
             dt_micro = env.step_dt
@@ -228,7 +276,7 @@ def main():
                 time.sleep(dt_micro - elapsed)
             last_micro_time = time.time()
 
-    if args_cli.ros2:
+    if args_cli.ros2 or args_cli.record_video:
         env.micro_step_callback = micro_step_callback
 
     macro_step = 0
@@ -303,6 +351,13 @@ def main():
                 relay_proc.wait(timeout=3.0)
             except subprocess.TimeoutExpired:
                 relay_proc.kill()
+
+        if video_writer is not None:
+            video_writer.close()
+            if telemetry_path is not None and len(telemetry_data["times"]) > 0:
+                import numpy as np
+                np.savez_compressed(telemetry_path, **{k: np.array(v) for k, v in telemetry_data.items()})
+            print(f"[INFO] Video 3D e telemetria salvos com sucesso em: {video_path}")
 
         if client_sock is not None:
             client_sock.close()
