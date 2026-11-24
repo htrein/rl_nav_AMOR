@@ -96,8 +96,8 @@ def test_assemble_llp_observation_matches_checkpoint_input():
         "local_goal",
         "preference",
     ]
-    term_dims = [(2,), (2,), (2,), (4,), (91,), (3,), (2,), (3,)]
-    obs = torch.arange(num_envs * 109, dtype=torch.float32).reshape(num_envs, 109)
+    term_dims = [(2,), (2,), (2,), (4,), (90,), (3,), (2,), (3,)]
+    obs = torch.arange(num_envs * 108, dtype=torch.float32).reshape(num_envs, 108)
     llp_action = torch.full((num_envs, 2), -1.0)
     preference = torch.full((num_envs, 3), 1.0 / 3.0)
 
@@ -113,7 +113,7 @@ def test_assemble_llp_observation_matches_checkpoint_input():
     assert assembled.shape == (num_envs, 107)
     assert torch.equal(assembled[:, 10:100], obs[:, 10:100])
     assert torch.equal(assembled[:, 100:102], llp_action)
-    assert torch.equal(assembled[:, 102:104], obs[:, 104:106])
+    assert torch.equal(assembled[:, 102:104], obs[:, 103:105])
     assert torch.equal(assembled[:, 104:107], preference)
 
 
@@ -121,8 +121,9 @@ def test_assemble_llp_observation_rejects_incompatible_checkpoint():
     term_names = ["lidar", "last_action", "preference"]
     term_dims = [(91,), (3,), (3,)]
     obs = torch.zeros(1, 97)
-    with pytest.raises(ValueError):
-        assemble_llp_observation(obs, term_names, term_dims, torch.zeros(1, 2), 200)
+    for wrong_input_dim in (200, 95):
+        with pytest.raises(ValueError):
+            assemble_llp_observation(obs, term_names, term_dims, torch.zeros(1, 2), wrong_input_dim)
 
 
 def test_hlp_env_cfg_structure():

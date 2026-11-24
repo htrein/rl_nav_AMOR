@@ -235,16 +235,21 @@ def action_conditioned_safety_penalty(
     return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
 
 
+def _local_goal(env: ManagerBasedRLEnv) -> torch.Tensor:
+    """Objetivo local (1 m) no frame do robo, recalculado se o cache foi invalidado no reset."""
+    from rl_nav.tasks.nav.mdp.observations import online_local_goal_in_robot_frame
+
+    if not isinstance(getattr(env, "_barn_cached_local_goal", None), torch.Tensor):
+        online_local_goal_in_robot_frame(env)
+    return env._barn_cached_local_goal
+
+
 def local_goal_progress(
     env: ManagerBasedRLEnv,
     robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
 ) -> torch.Tensor:
     """Recompensa por avanço linear na direção do objetivo local do costmap/planejador (APPLR)."""
-    from rl_nav.tasks.nav.mdp.observations import online_local_goal_in_robot_frame
-
-    lg = getattr(env, "_barn_cached_local_goal", None)
-    if not isinstance(lg, torch.Tensor):
-        lg = online_local_goal_in_robot_frame(env)
+    lg = _local_goal(env)
     robot: Articulation = env.scene[robot_cfg.name]
     dist = torch.norm(lg, dim=-1, keepdim=True).clamp(min=1e-3)
     unit_b = lg / dist
@@ -257,11 +262,7 @@ def local_goal_heading_penalty(
     env: ManagerBasedRLEnv,
 ) -> torch.Tensor:
     """Penalidade quando o robô não aponta para o objetivo local navegável: 1 - cos(theta_local)."""
-    from rl_nav.tasks.nav.mdp.observations import online_local_goal_in_robot_frame
-
-    lg = getattr(env, "_barn_cached_local_goal", None)
-    if not isinstance(lg, torch.Tensor):
-        lg = online_local_goal_in_robot_frame(env)
+    lg = _local_goal(env)
     dist = torch.norm(lg, dim=-1).clamp(min=1e-3)
     cos_theta = (lg[:, 0] / dist).clamp(min=-1.0, max=1.0)
     res = 1.0 - cos_theta
@@ -273,11 +274,7 @@ def local_goal_forward_velocity(
     robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
 ) -> torch.Tensor:
     """Incentiva velocidade linear quando a dianteira estiver apontada para o objetivo local: v_x * clamp(cos(theta_local), min=0)."""
-    from rl_nav.tasks.nav.mdp.observations import online_local_goal_in_robot_frame
-
-    lg = getattr(env, "_barn_cached_local_goal", None)
-    if not isinstance(lg, torch.Tensor):
-        lg = online_local_goal_in_robot_frame(env)
+    lg = _local_goal(env)
     robot: Articulation = env.scene[robot_cfg.name]
     dist = torch.norm(lg, dim=-1).clamp(min=1e-3)
     cos_theta = (lg[:, 0] / dist).clamp(min=0.0, max=1.0)

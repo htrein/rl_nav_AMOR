@@ -173,10 +173,12 @@ def _make_lidar_env(hits_xy: torch.Tensor, world_ids: list[int]):
 def test_local_goal_free_space_points_one_meter_toward_target():
     """Sem obstaculos observados, o objetivo local fica a ~1 m na direcao do alvo (APPLR)."""
     no_hits = torch.full((1, 90, 2), 100.0)
-    local_goal = online_local_goal_in_robot_frame(_make_lidar_env(no_hits, [0]))
+    env = _make_lidar_env(no_hits, [0])
+    waypoints = online_local_goal_in_robot_frame(env).view(1, 3, 2)
     # Robo olha para +x global; o alvo esta em +y global, logo a esquerda no frame do robo.
-    assert abs(local_goal[0, 0].item()) < 0.15
-    assert 0.9 <= local_goal[0, 1].item() <= 1.1
+    assert torch.allclose(waypoints[0, :, 0], torch.zeros(3), atol=0.15)
+    assert torch.allclose(waypoints[0, :, 1], torch.tensor([0.5, 1.0, 1.5]), atol=0.1)
+    assert torch.equal(env._barn_cached_local_goal, waypoints[:, 1])
 
 
 def test_local_goal_ignores_unobserved_ground_truth_obstacles():
@@ -191,8 +193,8 @@ def test_local_goal_deviates_around_observed_wall():
     """Uma parede observada bloqueando o caminho reto desvia o objetivo local lateralmente."""
     wall_x = torch.linspace(-0.6, 0.6, 30)
     wall = torch.stack([wall_x, torch.full_like(wall_x, -2.9)], dim=-1).unsqueeze(0)
-    free = online_local_goal_in_robot_frame(_make_lidar_env(torch.full((1, 30, 2), 100.0), [0]))
-    blocked = online_local_goal_in_robot_frame(_make_lidar_env(wall, [0]))
+    free = online_local_goal_in_robot_frame(_make_lidar_env(torch.full((1, 30, 2), 100.0), [0]))[:, 2:4]
+    blocked = online_local_goal_in_robot_frame(_make_lidar_env(wall, [0]))[:, 2:4]
     # No frame do robo, y e o avanco em direcao ao alvo e x e o desvio lateral.
     assert abs(blocked[0, 0].item()) > abs(free[0, 0].item()) + 0.3
 
@@ -261,7 +263,8 @@ def test_local_goal_follows_straight_line_until_first_replan_after_reset():
     wall = torch.stack([wall_x, torch.full_like(wall_x, -2.9)], dim=-1).unsqueeze(0)
     env = _make_lidar_env(wall, [0])
     env._barn_costmap_calls = 1
-    goal = online_local_goal_in_robot_frame(env)
+    online_local_goal_in_robot_frame(env)
+    goal = env._barn_cached_local_goal
     assert abs(goal[0, 0].item()) < 1e-4
     assert torch.isclose(goal[0, 1], torch.tensor(1.0), atol=1e-4)
 

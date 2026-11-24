@@ -141,14 +141,18 @@ def online_local_goal_in_robot_frame(
     grid_size: tuple[int, int] = (140, 50),
     resolution_m: float = 0.10,
     inflation_radius_m: float = 0.14,
-    lookahead_steps: int = 10,
+    horizon_steps: tuple[int, ...] = (5, 10, 15),
+    reward_waypoint_index: int = 1,
     replan_period_steps: int = 5,
 ) -> torch.Tensor:
     """Objetivo local no frame do robo extraido de um costmap 2D construido so pelo LiDAR.
 
     Segue o arranjo do APPLR (Xu et al., ICRA 2021, Sec. IV-A): o caminho global e calculado
     por Dijkstra sobre o costmap do move_base e o objetivo local fica a cerca de 1 m a frente
-    nesse caminho (lookahead_steps celulas de 0.10 m). O mapa comeca vazio a cada episodio
+    nesse caminho. Alem desse ponto, a observacao traz outros waypoints do mesmo caminho
+    (``horizon_steps`` celulas de 0.10 m: ~0.5, 1.0 e 1.5 m) para antecipar curvas, como em
+    Pokle et al. (ICRA 2019). As recompensas usam o waypoint ``reward_waypoint_index`` (1 m).
+    Retorna (N, 2 * len(horizon_steps)) no frame do robo. O mapa comeca vazio a cada episodio
     (zerado em ``reset_barn_world``) e acumula apenas impactos observados; nenhuma posicao
     ground-truth de obstaculo e usada.
 
@@ -223,21 +227,25 @@ def online_local_goal_in_robot_frame(
         replan(unreachable)
         unreachable = torch.isinf(dist[env_idx, start_row, start_col]) & ~no_plan
 
-    waypoint_local = cell_to_xy(descend(dist, start_cells, num_steps=lookahead_steps), origin_xy, resolution_m)
-    use_straight_line = unreachable | no_plan
-    if use_straight_line.any():
-        to_target = target_pos_local - robot_pos_local
-        straight = robot_pos_local + to_target / torch.norm(to_target, dim=-1, keepdim=True).clamp(min=1e-3) * (
-            lookahead_steps * resolution_m
-        )
-        waypoint_local = torch.where(use_straight_line.unsqueeze(-1), straight, waypoint_local)
+    use_straight_line = (unreachable | no_plan).unsqueeze(-1)
+    to_target = target_pos_local - robot_pos_local
+    target_dir = to_target / torch.norm(to_target, dim=-1, keepdim=True).clamp(min=1e-3)
+    zeros = torch.zeros((num_envs, 1), device=env.device)
+    cells = start_cells
+    previous_steps = 0
+    waypoints_local, waypoints_b = [], []
+    for steps in horizon_steps:
+        cells = descend(dist, cells, num_steps=steps - previous_steps)
+        previous_steps = steps
+        straight = robot_pos_local + target_dir * (steps * resolution_m)
+        waypoint_local = torch.where(use_straight_line, straight, cell_to_xy(cells, origin_xy, resolution_m))
+        diff_w = torch.cat([waypoint_local - robot_pos_local, zeros], dim=-1)
+        waypoints_local.append(waypoint_local)
+        waypoints_b.append(torch.nan_to_num(math_utils.quat_apply_inverse(robot.data.root_quat_w.torch, diff_w)[:, :2], nan=0.0))
 
-    diff_w = torch.cat([waypoint_local - robot_pos_local, torch.zeros((num_envs, 1), device=env.device)], dim=-1)
-    waypoint_b = math_utils.quat_apply_inverse(robot.data.root_quat_w.torch, diff_w)[:, :2]
-    res = torch.nan_to_num(waypoint_b, nan=0.0)
-    env._barn_cached_local_goal = res
-    env._barn_cached_local_goal_w = waypoint_local
-    return res
+    env._barn_cached_local_goal = waypoints_b[reward_waypoint_index]
+    env._barn_cached_local_goal_w = waypoints_local[reward_waypoint_index]
+    return torch.cat(waypoints_b, dim=-1)
 
 
 def privileged_reference_path_critic_features(

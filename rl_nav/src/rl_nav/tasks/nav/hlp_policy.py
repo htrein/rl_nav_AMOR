@@ -32,28 +32,22 @@ def assemble_llp_observation(
 
     A HLP reutiliza o mesmo grupo de observacoes da LLP, mas o termo `last_action`
     carrega a acao de 3-D da HLP. Para um checkpoint congelado da LLP, esse termo e
-    substituido pela ultima acao de 2-D da LLP. Se o LiDAR atual tiver mais raios do
-    que o checkpoint espera, os raios excedentes do fim sao descartados (o padrao e
-    simetrico e o ultimo raio de 360 graus duplica o primeiro).
+    substituido pela ultima acao de 2-D da LLP. A dimensao montada precisa ser exatamente
+    a do checkpoint; uma LLP treinada com outras observacoes e rejeitada.
     """
     names = list(term_names)
-    if "last_action" not in names or "lidar" not in names:
-        raise ValueError(f"Grupo de observacao sem 'last_action' ou 'lidar': {names}")
+    if "last_action" not in names:
+        raise ValueError(f"Grupo de observacao sem 'last_action': {names}")
 
     dims = [math.prod(dim) for dim in term_dims]
     last_action_idx = names.index("last_action")
-    lidar_idx = names.index("lidar")
 
-    llp_action_dim = last_llp_action.shape[-1]
-    expected = sum(dims) - dims[last_action_idx] + llp_action_dim
-    excess = expected - input_dim
-    if excess < 0:
+    expected = sum(dims) - dims[last_action_idx] + last_llp_action.shape[-1]
+    if expected != input_dim:
         raise ValueError(
-            f"Checkpoint da LLP espera {input_dim} entradas, mas a observacao disponivel tem {expected}."
+            f"Checkpoint da LLP espera {input_dim} entradas, mas a observacao atual tem {expected}: "
+            "a LLP foi treinada com outras observacoes."
         )
-    lidar_keep = dims[lidar_idx] - excess
-    if lidar_keep <= 0:
-        raise ValueError(f"Checkpoint da LLP espera {input_dim} entradas, mas o LiDAR tem {dims[lidar_idx]} raios.")
 
     overrides = overrides or {}
     parts = []
@@ -61,18 +55,13 @@ def assemble_llp_observation(
     for name, dim in zip(names, dims):
         if name == "last_action":
             parts.append(last_llp_action)
-        elif name == "lidar":
-            parts.append(obs[:, offset : offset + lidar_keep])
         elif name in overrides:
             parts.append(overrides[name])
         else:
             parts.append(obs[:, offset : offset + dim])
         offset += dim
 
-    assembled = torch.cat(parts, dim=-1)
-    if assembled.shape[-1] != input_dim:
-        raise ValueError(f"Observacao montada com {assembled.shape[-1]} entradas; esperado {input_dim}.")
-    return assembled
+    return torch.cat(parts, dim=-1)
 
 
 class LowLevelPolicy(nn.Module):

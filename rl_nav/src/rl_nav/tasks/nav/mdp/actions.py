@@ -320,42 +320,6 @@ class HLPPreferenceAction(ActionTerm):
         self._raw_actions[:] = actions
         w = torch.softmax(actions / self._temperature, dim=-1)
 
-        # Piso analitico de seguranca para folgas reduzidas (< clearance_threshold)
-        min_floor = getattr(self.cfg, "min_safety_floor", 0.0)
-        c_thresh = getattr(self.cfg, "clearance_threshold", 0.35)
-        sensor_name = getattr(self.cfg, "sensor_name", "lidar")
-        if (
-            min_floor > 0.0
-            and hasattr(self._env, "scene")
-            and hasattr(self._env.scene, "sensors")
-            and sensor_name in self._env.scene.sensors
-        ):
-            from rl_nav.tasks.nav.mdp.clearance import compute_lidar_clearance_to_footprint
-
-            robot = self._asset
-            lidar = self._env.scene.sensors[sensor_name]
-            clearance = compute_lidar_clearance_to_footprint(lidar, robot)
-
-            # Pré-rampa entre (c_thresh + 0.25m) e c_thresh; em clearance <= c_thresh garante w_seg >= min_floor,
-            # escalando ate max(min_floor, 0.70) para folgas muito estreitas (<= 0.15m).
-            pre_band = 0.25
-            pre_ratio = ((c_thresh + pre_band - clearance) / pre_band).clamp(0.0, 1.0)
-            crit_ratio = ((c_thresh - clearance) / max(1e-4, c_thresh - 0.15)).clamp(0.0, 1.0)
-            high_floor = max(min_floor, 0.70)
-            floor_w2 = pre_ratio * min_floor + crit_ratio * (high_floor - min_floor)
-
-            mask = w[:, 1] < floor_w2
-            if mask.any():
-                w_mod = w.clone()
-                deficit = (floor_w2 - w_mod[:, 1]).clamp(min=0.0)
-                # Transfere prioritariamente do excesso de suavidade (w2) para seguranca (w1), preservando a velocidade (w0)
-                from_smooth = torch.minimum(deficit, w_mod[:, 2])
-                w_mod[:, 2] -= from_smooth
-                remaining = deficit - from_smooth
-                w_mod[:, 0] = torch.clamp(w_mod[:, 0] - remaining, min=0.0)
-                w_mod[:, 1] += deficit
-                w = w_mod / w_mod.sum(dim=-1, keepdim=True)
-
         # Filtro de suavizacao exponencial (EMA) para eliminar descontinuidades em degrau
         alpha = getattr(self.cfg, "ema_alpha", 0.40)
         if alpha < 1.0:
@@ -396,8 +360,5 @@ class HLPPreferenceActionCfg(ActionTermCfg):
     asset_name: str = MISSING
     num_objectives: int = 3
     temperature: float = 1.0
-    min_safety_floor: float = 0.40
-    clearance_threshold: float = 0.35
-    sensor_name: str = "lidar"
     ema_alpha: float = 0.40
 

@@ -5,7 +5,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import argparse
-import glob
 import json
 import os
 import shutil
@@ -20,7 +19,7 @@ from isaaclab.app import AppLauncher
 
 parser = argparse.ArgumentParser(description="Visualizacao interativa do Clearpath Jackal no benchmark BARN.")
 parser.add_argument("--world", type=int, default=250, help="Indice do mundo BARN (0..299). Padrao: 250.")
-parser.add_argument("--checkpoint", type=str, default="latest", help="Caminho para o checkpoint .pt da HLP ou 'latest'.")
+parser.add_argument("--checkpoint", type=str, required=True, help="Checkpoint .pt da HLP.")
 parser.add_argument("--llp_checkpoint", type=str, required=True, help="Checkpoint da LLP sobre a qual a HLP foi treinada.")
 parser.add_argument("--real-time", action="store_true", default=True, help="Sincroniza a simulacao com o tempo real (25 Hz).")
 parser.add_argument("--ros2", action="store_true", default=False, help="Habilita publicacao de topicos nativos via ROS 2 Relay.")
@@ -53,29 +52,8 @@ from rl_nav.tasks.nav.config.jackal.barn_hlp_env_cfg import JackalBarnHLPEnvCfg
 from rl_nav.tasks.nav.mdp.clearance import compute_directional_clearances, compute_lidar_clearance_to_footprint
 
 
-def resolve_checkpoint(path: str) -> str:
-    if path != "latest" and os.path.exists(path):
-        return os.path.abspath(path)
-    models = sorted(
-        glob.glob("logs/rsl_rl/jackal_barn_hlp/*/model_*.pt")
-        + glob.glob("rl_nav/logs/rsl_rl/jackal_barn_hlp/*/model_*.pt"),
-        key=os.path.getmtime,
-    )
-    if not models:
-        raise FileNotFoundError("Nenhum checkpoint encontrado em logs/rsl_rl/jackal_barn_hlp/.")
-    for m in reversed(models):
-        try:
-            ckpt = torch.load(m, map_location="cpu")
-            w = ckpt.get("actor_state_dict", {}).get("mlp.0.weight", None)
-            if w is not None and w.shape[1] == 738:
-                return os.path.abspath(m)
-        except Exception:
-            continue
-    return os.path.abspath(models[-1])
-
-
 def main():
-    checkpoint_path = resolve_checkpoint(args_cli.checkpoint)
+    checkpoint_path = os.path.abspath(args_cli.checkpoint)
     print(f"[INFO] Carregando checkpoint HLP: {checkpoint_path}")
     print(f"[INFO] Carregando Mundo BARN {args_cli.world}...")
 
