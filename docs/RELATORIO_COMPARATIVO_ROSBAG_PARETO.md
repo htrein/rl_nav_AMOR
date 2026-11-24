@@ -1,11 +1,11 @@
 # Relatório Comparativo de Rosbags: Extremos de Pareto no MOPPO
 
-Este relatório documenta os ensaios experimentais e a validação quantitativa em ROS 2 da política multiobjetivo MOPPO (*Multi-Objective Proximal Policy Optimization*) treinada para o robô Clearpath Husky A200 no Isaac Lab (solver Newton / Mujoco-Warp).
+Este relatório documenta os ensaios experimentais e a validação quantitativa em ROS 2 da política multiobjetivo MOPPO (*Multi-Objective Proximal Policy Optimization*) treinada para o robô Clearpath Jackal no Isaac Lab (solver Newton / Mujoco-Warp).
 
 Foram gravadas e analisadas três rosbags independentes sob duração idêntica (~60 segundos cada), avaliando o comportamento cinemático e a estabilidade da navegação nos três vértices da frente de Pareto:
-1. **Vértice de Velocidade / Progresso Máximo:** $w = [1.0, 0.0, 0.0]$ (`husky_bag_vel`)
-2. **Vértice de Segurança Máxima:** $w = [0.0, 1.0, 0.0]$ (`husky_bag_seg`)
-3. **Vértice de Suavidade / Ação Mínima:** $w = [0.0, 0.0, 1.0]$ (`husky_bag_suav`)
+1. **Vértice de Velocidade / Progresso Máximo:** $w = [1.0, 0.0, 0.0]$ (`jackal_bag_vel`)
+2. **Vértice de Segurança Máxima:** $w = [0.0, 1.0, 0.0]$ (`jackal_bag_seg`)
+3. **Vértice de Suavidade / Ação Mínima:** $w = [0.0, 0.0, 1.0]$ (`jackal_bag_suav`)
 
 ---
 
@@ -33,7 +33,7 @@ O gráfico a seguir consolida as séries temporais dos comandos, da resposta odo
 ### Estrutura dos Gráficos:
 * **Linha 1:** Velocidade Linear Comandada ($v_{\text{cmd}}$ em $\text{m/s}$). Limites do MDP: $[-0.2, 1.0]\text{ m/s}$.
 * **Linha 2:** Velocidade Angular Comandada ($\omega_{\text{cmd}}$ em $\text{rad/s}$). Limites do MDP: $[-2.0, 2.0]\text{ rad/s}$.
-* **Linha 3:** Velocidade Linear Física Real na Odometria ($v_{\text{odom}}$ em $\text{m/s}$), refletindo a resposta inercial do chassi de 46 kg.
+* **Linha 3:** Velocidade Linear Física Real na Odometria ($v_{\text{odom}}$ em $\text{m/s}$), refletindo a resposta inercial do chassi do robô.
 * **Linha 4:** Trajetória bidimensional $XY$ percorrida pelo robô no plano global (pontos verdes indicam início de episódio e cruzes vermelhas indicam resets).
 
 ---

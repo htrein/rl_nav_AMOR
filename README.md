@@ -1,17 +1,11 @@
 # AMOR-Nav: Autonomous Mobile Robot Navigation with Isaac Lab
 
-Repositório de pesquisa em Aprendizado por Reforço (RL) para navegação robótica autônoma utilizando a plataforma Clearpath Husky A200 (quatro rodas skid-steer) e o framework NVIDIA Isaac Lab.
+Repositório de pesquisa em Aprendizado por Reforço (RL) para navegação robótica autônoma utilizando a plataforma Clearpath Jackal (quatro rodas skid-steer no benchmark BARN) e o framework NVIDIA Isaac Lab.
 
 <p align="center">
-  <img src="docs/media/husky_sim.gif" alt="Husky Sim Navigation" width="550"/>
+  <img src="docs/media/barn/barn_world_200_navigation.gif" alt="Jackal BARN World 200 Navigation" width="650"/>
   <br>
-  <em>Navegação autônoma em tempo real no Isaac Sim (Kit GUI / RTX) com o Husky A200.</em>
-</p>
-
-<p align="center">
-  <img src="docs/media/trajectory.gif" alt="Husky Nav Trajectory" width="450"/>
-  <br>
-  <em>Trajetória autônoma 2D avaliada e varredura LiDAR aprendidas via PPO no Isaac Lab.</em>
+  <em>Navegação autônoma em tempo real no Isaac Lab (Kit GUI / RTX) com o Clearpath Jackal no BARN Mundo 200.</em>
 </p>
 
 * **Pesquisa Teórica**: Proposta conceitual sobre navegação adaptativa multiobjetivo em [Plano de Pesquisa](docs/PLANO_DE_PESQUISA.md).
@@ -25,8 +19,8 @@ Repositório de pesquisa em Aprendizado por Reforço (RL) para navegação robó
 O projeto integra:
 1. **NVIDIA Omniverse / Isaac Sim**: Simulação física (PhysX/Newton) e renderização RTX.
 2. **Isaac Lab**: Framework de RL vetorizado em GPU (Manager-Based RL).
-3. **RSL-RL (ETH Zurich)**: Biblioteca para treinamento on-policy com PPO.
-4. **Clearpath Husky A200**: Plataforma móvel terrestre skid-steer com quatro rodas tracionadas.
+3. **RSL-RL (ETH Zurich)**: Biblioteca para treinamento on-policy com PPO / MOPPO.
+4. **Clearpath Jackal**: Plataforma móvel terrestre skid-steer com quatro rodas tracionadas no benchmark BARN.
 
 ### Papel na Stack Robótica Real (ROS 2 / Nav2)
 A política neural MOPPO substitui o **Controlador de Trajetória / Planejador Local (*Local Planner*)** (equivalente ao `controller_server` no ROS 2 Nav2, substituindo nós como DWB, TEB ou MPPI). Ela recebe waypoints locais do planejador, processa o sensor LiDAR diretamente e emite comandos de velocidade contínuos a $25\text{ Hz}$, modulando agressividade, segurança ou conforto mecânico dinamicamente via o vetor de Pareto $\mathbf{w} \in \Delta^2$. Para a análise completa de arquitetura, consulte o [Tutorial Técnico](docs/TUTORIAL_ISAACLAB.md#81-posicionamento-da-política-na-stack-de-navegação-real-ros-2--nav2).
@@ -37,18 +31,15 @@ A política neural MOPPO substitui o **Controlador de Trajetória / Planejador L
 flowchart TB
     subgraph SIM["1. Simulacao Fisica, Ativos USD e Arenas BARN (100 Hz / dt = 0.01s)"]
         direction TB
-        ASSETS["Ativos Robos 4WD Skid-Steer
+        ASSETS["Ativo Robô 4WD Skid-Steer (Clearpath Jackal)
         - rl_nav/ext/jackal/jackal.usda
-        - rl_nav/ext/husky/husky_asset/husky/husky.usda
-        - tasks/nav/config/jackal/jackal_cfg.py
-        - tasks/nav/config/husky/husky_cfg.py"]
+        - tasks/nav/config/jackal/jackal_cfg.py"]
         BARN_LOAD["Carregador Procedural BARN (300 Mundos em GPU)
         - tasks/nav/barn_loader.py
         - tasks/nav/mdp/events.py"]
         SCENE_CFG["Configuracao de Cena, Sensores e Fisica (Newton MJWarp)
         - tasks/nav/config/jackal/barn_env_cfg.py
-        - tasks/nav/config/jackal/env_cfg.py
-        - tasks/nav/config/husky/env_cfg.py"]
+        - tasks/nav/config/jackal/env_cfg.py"]
         ASSETS --> SCENE_CFG
         BARN_LOAD --> SCENE_CFG
     end
@@ -90,16 +81,15 @@ flowchart TB
 
     subgraph MORL["4. Solucionador Multiobjetivo e Metricas Teoricas"]
         direction TB
-        MOPPO["Algoritmo MOPPO Vetorial (R^3 GAE + uGPI LCB)
+        MOPPO["Algoritmo MOPPO Vetorial (R^3 GAE + penalidade LCB opcional)
         - algorithms/moppo/moppo.py
         - algorithms/moppo/rollout_storage.py
         - algorithms/moppo/__init__.py"]
         AGENTS_CFG["Configuracao dos Agentes PPO / MOPPO
         - tasks/nav/config/jackal/agents/moppo_cfg.py
         - tasks/nav/config/jackal/agents/rsl_rl_ppo_cfg.py
-        - tasks/nav/config/husky/agents/moppo_cfg.py
-        - tasks/nav/config/husky/agents/rsl_rl_ppo_cfg.py"]
-        METRICS["Metricas Formais MORL (EU, MUL, Corner Weights, Student-t LCB)
+        - tasks/nav/config/jackal/agents/hlp_ppo_cfg.py"]
+        METRICS["Metricas Formais MORL (EU, MUL) e amostragem do simplex
         - utils/morl_metrics.py"]
         AGENTS_CFG --> MOPPO
         METRICS --> MOPPO
@@ -113,15 +103,11 @@ flowchart TB
         - scripts/tools/run_extended_training.py"]
         ROS2["Playback Interativo e Relay UDP -> ROS 2 Nativo
         - scripts/tools/play_barn.py
-        - scripts/tools/barn_ros2_relay.py
-        - scripts/tools/play_ros2.py
-        - scripts/tools/ros2_relay.py"]
+        - scripts/tools/barn_ros2_relay.py"]
         PLOTS["Analise de Rosbag2 e Geracao de Figuras (AMOR Fig. 4 e Fig. 8)
         - scripts/tools/analyze_barn_bag.py
         - scripts/tools/plot_amor_figure8_style.py
-        - scripts/tools/plot_pareto.py
-        - scripts/tools/create_barn_gif.py
-        - scripts/tools/plot_trajectory.py"]
+        - scripts/tools/create_barn_gif.py"]
         ROS2 -->|"Grava rosbag2"| PLOTS
     end
 
@@ -166,7 +152,6 @@ rl/
 │
 └── rl_nav/                     # Pacote de código do ambiente
     ├── ext/
-    │   ├── husky/              # Descrições URDF e USD do Clearpath Husky A200
     │   └── jackal/             # Descrições URDF e USD do Clearpath Jackal
     ├── pyproject.toml          # Dependências do projeto (uv)
     ├── src/
@@ -176,7 +161,6 @@ rl/
     │       ├── tasks/
     │       │   └── nav/
     │       │       ├── config/
-    │       │       │   ├── husky/   # Configurações da cena, robô e MDP (Husky)
     │       │       │   └── jackal/  # Configurações da cena, BARN e HLP (Jackal)
     │       │       ├── mdp/         # Recompensas, observações, ações, eventos e folgas SDF
     │       │       ├── barn_hlp_env.py  # Ambiente hierárquico AMOR-Nav (HLP + LLP)
@@ -184,7 +168,7 @@ rl/
     │       │       ├── hlp_policy.py    # Inferência da política LLP congelada
     │       │       └── planner.py       # Costmap 2D incremental via LiDAR em GPU
     │       └── utils/
-    │           └── morl_metrics.py      # Métricas formais MORL (EU, MUL, uGPI LCB)
+    │           └── morl_metrics.py      # Métricas formais MORL (EU, MUL) e LCB
     ├── scripts/
     │   └── tools/              # Scripts de avaliação, playback e ponte ROS 2
     └── tests/                  # Suíte de testes unitários (pytest)
@@ -222,68 +206,47 @@ cd rl_nav
 uv run isaaclab list_envs | grep RLNav
 ```
 Tarefas disponíveis:
-* `RLNav-Husky-v0`: Navegação mono-objetivo com PPO convencional (Clearpath Husky A200).
-* `RLNav-Husky-MOPPO-v0`: Navegação multiobjetivo com MOPPO condicionada ao vetor de preferências $\mathbf{w} \in \Delta^3$ (Husky A200).
 * `RLNav-Jackal-v0`: Navegação mono-objetivo com PPO convencional (Clearpath Jackal).
 * `RLNav-Jackal-MOPPO-v0`: Navegação multiobjetivo com MOPPO (Clearpath Jackal).
-* `RLNav-Jackal-BARN-v0`: Navegação mono-objetivo com PPO nos 300 mundos procedurais do benchmark BARN (Clearpath Jackal, escala $1.0\times$).
-* `RLNav-Jackal-BARN-MOPPO-v0`: Navegação multiobjetivo com MOPPO nos 300 mundos procedurais do benchmark BARN (Clearpath Jackal, escala $1.0\times$).
-* `RLNav-Jackal-BARN-HLP-v0`: Navegação hierárquica (HLP AMOR + APPLR) com adaptação dinâmica de preferências de Pareto $w_t \in \Delta^2$ sobre a política de baixo nível (LLP).
+* `RLNav-Jackal-BARN-v0`: Navegação mono-objetivo com PPO nos 300 mundos procedurais do benchmark BARN (Clearpath Jackal).
+* `RLNav-Jackal-BARN-MOPPO-v0`: Navegação multiobjetivo com MOPPO (LLP) nos 300 mundos do BARN.
+* `RLNav-Jackal-BARN-HLP-v0`: Navegação hierárquica (HLP AMOR-Nav) com modulação dinâmica de preferências de Pareto $\mathbf{w}_t \in \Delta^2$ sobre a LLP congelada.
 
-### 2. Treinamento da Política Multiobjetivo (MOPPO / AMOR-Nav)
-Treinamento nativo com o solucionador MOPPO integrado ao `rsl_rl`:
+### 2. Treinamento da Política de Baixo Nível (LLP MOPPO)
+Treinamento multiobjetivo da LLP aprendendo a fronteira contínua de Pareto nos 250 mundos de treino do BARN:
 ```bash
-uv run isaaclab train --task RLNav-Husky-MOPPO-v0 --num_envs 128
+uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128
 ```
-Modelos e logs são salvos em `logs/rsl_rl/husky_nav_moppo/`.
+Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_moppo/`.
 
-### 3. Visualização da Política Treinada (Interface Kit)
+### 3. Treinamento da Política de Alto Nível (HLP AMOR-Nav)
+Treinamento da política contextual moduladora sobre a LLP congelada:
 ```bash
-uv run isaaclab play --task RLNav-Husky-MOPPO-v0 --num_envs 2 --viz kit
+uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64
 ```
+Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_hlp/`.
 
-### 4. Treinamento Convencional (PPO Mono-objetivo)
+### 4. Visualização 3D e Diagnóstico via ROS 2 Bag no BARN
+Execução interativa com interface gráfica (Kit GUI) e gravação de telemetria multi-episódio em ROS 2 bag:
 ```bash
-uv run isaaclab train --task RLNav-Husky-v0 --num_envs 128
-```
-Visualização Kit:
-```bash
-uv run isaaclab play --task RLNav-Husky-v0 --num_envs 2 --experiment_name husky_nav --viz kit
-```
+# Visualizacao 3D interativa em tempo real (Mundo 200):
+uv run python scripts/tools/play_barn.py --world 200
 
-### 4. Execução com Integração ROS 2 e RViz
-O projeto possui uma ponte de comunicação com o ROS 2 Humble através de um relay de baixa latência:
+# Gravacao de ROS 2 Bag com telemetria completa (costmap, odom, cmd_vel, local_goal, preference, clearance):
+uv run python scripts/tools/play_barn.py --world 200 --record-bag bags/barn_world_200_final --max-episodes 5 --pose-jitter
 
-**Terminal 1 (Simulação com Kit GUI e Publicação ROS 2):**
-```bash
-cd rl_nav
-uv run python scripts/tools/play_ros2.py --viz kit
+# Analise diagnostica automatica e geracao de graficos (PNG) do bag:
+/usr/bin/python3 scripts/tools/analyze_barn_bag.py bags/barn_world_200_final --world 200 --plot-out logs/barn_world_200_final_diagnostics.png
 ```
 
-**Terminal 2 (Visualização no RViz 2):**
+### 5. Avaliação Oficial no Benchmark BARN (50 Mundos de Teste)
 ```bash
-source /opt/ros/humble/setup.bash
-cd rl_nav
-rviz2 -d scripts/tools/husky_view.rviz
-```
-
-Tópicos disponíveis:
-```bash
-ros2 topic echo /husky/cmd_vel   # Comandos de velocidade linear e angular
-ros2 topic echo /husky/odom      # Odometria da base do robô
-ros2 topic echo /husky/scan      # Varredura do sensor LiDAR 2D
-ros2 topic echo /husky/path      # Trajetória percorrida
-```
-
-### 5. Avaliação em Modo Headless
-Geração do gráfico de trajetória e varredura sem carregar interface gráfica:
-```bash
-uv run python scripts/tools/plot_trajectory.py --checkpoint latest
+uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint checkpoints_baseline_30pct/hlp_amor_model_3497_baseline30.pt --split test --num_envs 50
 ```
 
 ### 6. Monitoramento com TensorBoard
 ```bash
-uv run tensorboard --logdir logs/rsl_rl/husky_nav
+uv run tensorboard --logdir logs/rsl_rl/jackal_barn_moppo
 ```
 
 ### 7. Treinamento e Avaliação no Benchmark BARN (300 Mundos em GPU)
@@ -309,7 +272,16 @@ A política opera por padrão sob **Aprendizado por Reforço Puro**, sem acesso 
 3. **Ablação Híbrida Opcional (`--enable_dwa` — Fox et al. 1997, Xiao et al. 2021)**:
    * Para comparação experimental entre RL puro e arquiteturas híbridas com envelope de segurança determinístico, o script de avaliação disponibiliza a flag opcional `--enable_dwa` (desativada por padrão), que habilita o filtro cinemático DWA bidirecional e a recuperação de estagnação.
 
+4. **Cinco Alavancas de Aprimoramento para Aprendizado por Reforço Puro (Sem DWA)**:
+   Para elevar o desempenho de RL puro frente ao baseline APPLR sem filtros pós-rede analíticos, o projeto disponibiliza 5 mecanismos fundamentados na literatura:
+   * **Orientação Tangente de Lookahead / Curvatura** (`online_local_goal_tangent_in_robot_frame`, `descend_with_tangent`): Permite ao ator antecipar a orientação do corredor antes de ingressar no afunilamento (Zhang et al., IEEE RA-L 2025; Pfeiffer et al., IEEE ICRA 2017).
+   * **Amortecimento Angular em Gargalos** (`chokepoint_angular_damping_penalty`): Penaliza $\omega^2$ proporcionalmente ao confinamento quando a folga $d < 0.18\text{ m}$, prevenindo arraste lateral skid-steer contra as quinas (Tai et al., IEEE/RSJ IROS 2017; Zhang et al., IEEE RA-L 2025).
+   * **Espaço de Ação em Curvatura $\kappa$** (`action_mode="curvature"` em `DifferentialDriveVelocityActionCfg`): Vincula $\omega = \text{clamp}(\kappa \cdot v, -\omega_{\max}, \omega_{\max})$ para desacelerar a rotação proporcionalmente a $v$, eliminando giros explosivos no próprio eixo dentro de frestas de 45 cm (Morales et al., IEEE Trans. Robotics 2009).
+   * **Curriculum Learning por Dificuldade BARN** (`reset_barn_world_curriculum`): Treinamento progressivo em 3 fases (mundos 0..79, 0..159 e 0..249) baseado na contagem de passos (Bengio et al., ICML 2009; Perille et al., IEEE SSRR 2020).
+   * **Memória Temporal / Frame-Stacking** (`history_length = 2` ou `3`): Captura aceleração efetiva e deslizamento inercial das quatro rodas sem recorrer a LSTMs pesadas em GPU (Rudin et al., Science Robotics 2022; Mnih et al., Nature 2015).
+
 Treinamento da política hierárquica (HLP):
+
 ```bash
 uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 250
 ```
@@ -324,20 +296,18 @@ uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --check
 
 #### Comparativo de Métricas no Benchmark BARN (50 Mundos Oficiais de Teste: 250..299)
 
-A tabela abaixo compara o desempenho das variantes avaliadas no projeto (RL puro e ablações híbridas) contra as baselines clássicas do ROS e o baseline oficial APPLR (Tabela I de Xiao et al., IEEE RA-L / ICRA 2021):
+A tabela abaixo compara as variantes avaliadas no projeto (RL puro e ablações híbridas). Estes resultados usam a cinemática anterior ($v_{\max} = 2{,}0$ m/s, frenagem $3\times$ a aceleração).
 
 | Método | Paradigma de Navegação | Sucesso (Mundos de Teste) | Tempo Travessia APPLR | Colisões | Timeouts |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| **DWA (ROS Clássico)** | Baseline Estática | 22.0% | 61.4s | - | - |
-| **EBand (ROS Clássico)** | Baseline Estática | 24.0% | 60.1s | - | - |
-| **TEB (ROS Clássico)** | Baseline Estática | 28.0% | 58.2s | - | - |
 | **AMOR-Nav (RL Base Inicial)** | RL Puro (Física Realista) | 22.0% | 57.69s | 78.0% | 0.0% |
 | **AMOR-Nav + Lookahead Adaptativo** | RL Puro (Física Realista) | 26.0% | 55.47s | 74.0% | 0.0% |
 | **AMOR-Nav + Treino Estendido** | **RL Puro (Padrão do Repositório)** | **30.0%** | **51.86s** | **70.0%** | **0.0%** |
 | **AMOR-Nav + DWA Zero-Shot (`--enable_dwa`)** | Ablação Híbrida (RL + DWA) | 38.0% | 49.06s | 54.0% | 8.0% |
 | **AMOR-Nav + Retreino DWA (`--enable_dwa`)** | Ablação Híbrida (RL + DWA) | 40.0% | 47.84s | 56.0% | 4.0% |
 | **AMOR-Nav + DWA Bidirecional (`--enable_dwa`)** | Ablação Híbrida (RL + DWA + Ré) | 46.0% | 44.88s | 44.0% | 10.0% |
-| *APPLR Oficial (Xiao et al., ICRA 2021)* | *Híbrido (RL tuning DWA em C++)* | *68.0%* | *42.1s* | *-* | *-* |
+
+**Referência da literatura.** A Tabela I de Xu et al. (APPLR, ICRA 2021) reporta apenas o tempo médio de travessia, com falhas contadas como 50 s + 20 s de penalidade e 40 tentativas por mundo: nos 50 mundos de teste, APPLR obteve **23,69 s** e o DWA com parâmetros padrão **26,70 s**. O paper não reporta taxa de sucesso nem avalia EBand ou TEB. A comparação com a tabela acima não é direta, porque o APPLR sorteou os 50 mundos de teste aleatoriamente e este projeto usa os mundos 250..299.
 
 <p align="center">
   <img src="docs/media/barn/amor_adaptive_weights_barn.png" alt="Figura 8 Adaptada AMOR-Nav no BARN Mundo 200" width="850"/>
@@ -372,9 +342,8 @@ uv run python scripts/tools/play_barn.py --world 200 --record-bag bags/barn_worl
 | :--- | :--- | :--- |
 | **Ambiente BARN (Jackal)** | `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py` | Cena paralela de 300 mundos BARN, LiDAR 720 raios e MDP |
 | **Ambiente Hierárquico HLP** | `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_hlp_env_cfg.py` | Configuração da HLP (AMOR) acoplada à LLP congelada |
-| **Ambiente Husky A200** | `rl_nav/src/rl_nav/tasks/nav/config/husky/env_cfg.py` | Cena de corredor confinado, observações e recompensas (Husky) |
-| **Solucionador MOPPO** | `rl_nav/src/rl_nav/algorithms/moppo/moppo.py` | PPO multiobjetivo com crítico vetorial e uGPI LCB |
+| **Solucionador MOPPO** | `rl_nav/src/rl_nav/algorithms/moppo/moppo.py` | PPO multiobjetivo com crítico vetorial e penalidade LCB opcional nas vantagens |
 | **Planejador Costmap GPU** | `rl_nav/src/rl_nav/tasks/nav/planner.py` | Grade de ocupação incremental via LiDAR e descida de gradiente |
 | **Folgas Analíticas SDF 2D** | `rl_nav/src/rl_nav/tasks/nav/mdp/clearance.py` | Cálculo de distância assinada à pegada retangular do Jackal |
-| **Utilitários e Métricas MORL** | `rl_nav/src/rl_nav/utils/morl_metrics.py` | Métricas formais (EU, MUL) e ablação uGPI LCB / Corner Weights |
+| **Utilitários e Métricas MORL** | `rl_nav/src/rl_nav/utils/morl_metrics.py` | Métricas formais (EU, MUL) de Alegre et al. (JAAMAS 2026); LCB e amostragem do simplex são adaptações próprias (ver `docs/ATRIBUICAO_E_ORIGEM.md`, Seção O) |
 

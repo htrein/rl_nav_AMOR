@@ -24,7 +24,7 @@ O framework **AMOR** (*Adaptive Multi-Objective Reinforcement Learning*) foi ori
 A contribuição central deste projeto consiste em realizar uma **mudança de domínio e paradigma do AMOR**:
 
 1. **Mudança do Espaço de Controle:**
-   Em vez de atuar sobre torques articulares de humanoides com dezenas de graus de liberdade, a política de controle passa a governar diretamente a cinemática de um robô móvel terrestre (plataforma **Clearpath Husky A200** com tração *skid-steer* em 4 rodas).
+   Em vez de atuar sobre torques articulares de humanoides com dezenas de graus de liberdade, a política de controle passa a governar diretamente a cinemática de um robô móvel terrestre (plataforma **Clearpath Jackal** com tração *skid-steer* em 4 rodas).
 
 2. **Reconfiguração dos Objetivos de Navegação:**
    Substitui-se a imitação de poses corporais por objetivos fundamentais de navegação autônoma desacoplados:
@@ -46,14 +46,14 @@ flowchart TD
     A["Contexto Espacial<br/>(LiDAR 2D / Costmap Local)"] --> B["Política de Alto Nível (HLP)<br/>Classificador Semântico Contextual"]
     B -->|"Vetor de Preferências Contínuo (w)"| C["Política de Baixo Nível (LLP - MOPPO)<br/>Controlador Universal Pré-Treinado"]
     D["Sensores Locais<br/>(Odometria, Velocidades, Feixes LiDAR)"] --> C
-    C -->|"Comandos Contínuos (cmd_vel)"| E["Husky A200 (Cinemática Skid-Steer)"]
+    C -->|"Comandos Contínuos (cmd_vel)"| E["Jackal (Cinemática Skid-Steer)"]
 ```
 
 ### 3.1 Política de Baixo Nível (LLP via MOPPO)
 * **Algoritmo:** Multi-Objective Proximal Policy Optimization (**MOPPO**) com formulação de Envelope Value Function.
 * **Treinamento:** Conduzido offline em simulação massiva paralelizada em GPU (NVIDIA Isaac Lab).
 * **Entrada:** Vetor de observações do robô (leituras relativas da meta, velocidades da base, velocidades das 4 rodas e leituras dos feixes de LiDAR) concatenado com o vetor de preferências de objetivos.
-* **Saída:** Ações cinemáticas contínuas (velocidade linear de avanço e velocidade angular de guinada), mapeadas diretamente para as 4 rodas do chassi Husky.
+* **Saída:** Ações cinemáticas contínuas (velocidade linear de avanço e velocidade angular de guinada), mapeadas diretamente para as 4 rodas do chassi Jackal.
 * **Papel:** Aprender toda a **Fronteira de Pareto** de políticas ótimas. Uma vez treinada, a rede é congelada e é capaz de assumir qualquer perfil de navegação (desde ultra-cauteloso até veloz e agressivo) apenas variando o vetor de preferências de entrada.
 
 ### 3.2 Política de Alto Nível (HLP)
@@ -62,10 +62,10 @@ flowchart TD
 * **Entrada:** Mapa de ocupação local, histograma de distâncias livres de obstáculos e estimativa de confinamento espacial (largura livre de passagem).
 * **Saída:** Vetor contínuo de preferências projetado no simplex de pesos normalizados.
 * **Comportamento Dinâmico:**
-  * *Espaço aberto e desimpedido:* Aloca peso predominante para o objetivo de velocidade.
-  * *Corredor estreito ou aproximação de pedestres:* Aloca peso predominante para o objetivo de segurança e margem de obstáculo.
-  * *Curvas e esquinas cegas:* Aloca peso para suavidade cinemática e redução de velocidade angular.
-  * *Transição entre zonas:* Modula os pesos de forma suave e contínua, eliminando descontinuidades de controle.
+* *Espaço aberto e desimpedido:* Aloca peso predominante para o objetivo de velocidade.
+* *Corredor estreito ou aproximação de pedestres:* Aloca peso predominante para o objetivo de segurança e margem de obstáculo.
+* *Curvas e esquinas cegas:* Aloca peso para suavidade cinemática e redução de velocidade angular.
+* *Transição entre zonas:* Modula os pesos de forma suave e contínua, eliminando descontinuidades de controle.
 
 ---
 
@@ -74,10 +74,10 @@ flowchart TD
 A formalização do problema segue a estrutura de Processos de Decisão de Markov Multiobjetivo (**MOMDP**):
 
 * **Espaço de Estados:**
-  Composto pelas variáveis proprioceptivas do robô (velocidade linear da base, velocidade angular de guinada, velocidades angulares das 4 rodas do Husky), variáveis de orientação em relação à meta (distância euclidiana e ângulo relativo de alinhamento frontal calculados no referencial do robô) e variáveis exteroceptivas (distâncias dos feixes radiais do sensor LiDAR 2D em 360 graus).
+  Composto pelas variáveis proprioceptivas do robô (velocidade linear da base, velocidade angular de guinada, velocidades angulares das 4 rodas do Jackal), variáveis de orientação em relação à meta (distância euclidiana e ângulo relativo de alinhamento frontal calculados no referencial do robô) e variáveis exteroceptivas (distâncias dos feixes radiais do sensor LiDAR 2D em 360 graus).
 
 * **Espaço de Ações:**
-  Comandos contínuos de velocidade linear e angular limitados pela capacidade dinâmica dos atuadores do Husky A200, distribuídos para as rodas dianteiras e traseiras pelo modelo cinemático diferencial skid-steer.
+  Comandos contínuos de velocidade linear e angular limitados pela capacidade dinâmica dos atuadores do Jackal, distribuídos para as rodas dianteiras e traseiras pelo modelo cinemático diferencial skid-steer.
 
 * **Decomposição do Vetor de Recompensas:**
   Em vez da soma escalar convencional com ponderações fixas pré-definidas, o ambiente emite um vetor tridimensional de recompensas:
@@ -121,7 +121,7 @@ A formalização do problema segue a estrutura de Processos de Decisão de Marko
 
 ```mermaid
 flowchart TD
-    F1["Fase 1: Ambiente de Simulação e MDP Vetorial<br/>(Husky A200, LiDAR 2D, Recompensas Desacopladas)"]
+    F1["Fase 1: Ambiente de Simulação e MDP Vetorial<br/>(Jackal, LiDAR 2D, Recompensas Desacopladas)"]
     F2["Fase 2: Implementação do Algoritmo MOPPO<br/>(Crítico Vetorial e Amostragem de Preferências no rsl-rl)"]
     F3["Fase 3: Mapeamento da Fronteira de Pareto da LLP<br/>(Validação de comportamentos variados sob rede única)"]
     F4["Fase 4: Modelagem e Treino da HLP Contextual<br/>(Classificador espacial modulador de preferências)"]
@@ -160,19 +160,19 @@ Métricas registradas:
 Com base nos avanços analíticos recentes consolidados por Alegre et al. (*Generalized policy improvement for efficient and robust multi-objective reinforcement learning*, Autonomous Agents and Multi-Agent Systems, 2026), quatro frentes de integração direta fortalecem a fundamentação do projeto AMOR-Nav:
 
 ### 8.1 Amostragem Estruturada de Preferências via Corner Weights (GPI-LS)
-Atualmente, o treinamento no Isaac Lab sorteia vetores de preferência via amostragem estocástica uniforme no simplex ($\mathbf{w} \sim \text{Dir}(\boldsymbol{\alpha})$). Como demonstrado formalmente por Alegre et al. (2026), a amostragem uniforme apresenta alta variância e despende passos de simulação em preferências onde a política já é quase-ótima. A integração do esquema **GPI Linear Support (GPI-LS)** permite identificar iterativamente os *corner weights* ($\mathcal{W}_{\text{corner}}$) do politopo de Pareto onde a melhoria garantida via GPI é máxima:
+Atualmente, o treinamento sorteia $\mathbf{w}$ uniformemente entre 7 pontos fixos do simplex (modo `corner_weights`, que apesar do nome não implementa a Definição 1 do paper). Alegre et al. (2026) mostram empiricamente que escolher pesos por amostragem aleatória (como no Envelope) gera alta variância e convergência pior que a priorização via GPI-LS. Implementar GPI-LS exigiria avaliar os vetores de valor da LLP em vários $\mathbf{w}$ e calcular o poliedro da Eq. 6. É uma extensão proposta. A integração do esquema **GPI Linear Support (GPI-LS)** permite identificar iterativamente os *corner weights* ($\mathcal{W}_{\text{corner}}$) do politopo de Pareto onde a melhoria garantida via GPI é máxima:
 $$\mathbf{w}^* = \arg\max_{\mathbf{w} \in \mathcal{W}_{\text{corner}}} \left( v_{\mathbf{w}}^{\text{GPI}} - \max_{\pi \in \Pi} v_{\mathbf{w}}^\pi \right)$$
 Esse mecanismo prioriza o treinamento nos pontos da fronteira convexa (CCS) que minimizam a perda máxima de utilidade com garantias de convergência finita ($\epsilon$-CCS).
 
 ### 8.2 Mitigação de Chattering via Incerteza Epistêmica (uGPI com LCB)
-A análise experimental das rosbags gravadas com o Husky identificou oscilações em degrau (*chattering*) em manobras de giro no próprio eixo, causadas pela superestimação pontual da função de valor sob leituras sensoriais com alta variância de contato mecânico. A formulação **uGPI (*Uncertainty-aware GPI*)** resolve essa patologia empregando um ensemble de estimadores de ação-valor com penalização por Limite Inferior de Confiança (*Lower Confidence Bound - LCB*):
+A análise das rosbags identificou oscilações em degrau (*chattering*) em giros no próprio eixo. A hipótese de que a causa seja superestimação da função de valor **não foi verificada**. A formulação **uGPI (*Uncertainty-aware GPI*)** trata superestimação empregando um ensemble de estimadores de ação-valor com penalização por Limite Inferior de Confiança (*Lower Confidence Bound - LCB*):
 $$\pi^{\text{uGPI}}(s; \mathbf{w}) \in \arg\max_{a \in \mathcal{A}} \max_{\pi \in \Pi} \text{LCB}\left( \{\hat{q}_{i, \mathbf{w}}^\pi(s, a)\}_{i=1}^E \right)$$
 Calculado via distribuição t de Student com nível de confiança $1-\delta$:
 $$\text{LCB} = \text{mean} - \frac{t_{1-\delta, E-1}}{\sqrt{E}} \text{std}$$
-O Teorema 6 de Alegre et al. (2026) prova que o uGPI transforma os erros de aproximação em unilaterais, reduzindo a margem teórica de perda de utilidade de $\frac{2}{1-\gamma}\epsilon$ para $\frac{1}{1-\gamma}\epsilon(\delta)$ e prevenindo a seleção de ações extremas sob incerteza.
+O Teorema 6 de Alegre et al. (2026) prova que o uGPI transforma os erros de aproximação em unilaterais, reduzindo a margem teórica de perda de utilidade de $\frac{2}{1-\gamma}\epsilon$ para $\frac{1}{1-\gamma}\epsilon(\delta)$. Essa garantia exige um ensemble de estimadores $Q$ independentes e um conjunto de políticas $\Pi$; a penalidade `use_ugpi_lcb` atual do MOPPO não satisfaz essas condições (ver `ATRIBUICAO_E_ORIGEM.md`, Seção O).
 
 ### 8.3 Fundamentação Matemática da Política de Alto Nível (HLP)
-O Teorema 1 de Alegre et al. (2026) assegura que a máxima perda de utilidade em relação à política ótima sempre ocorre em um dos *corner weights* do conjunto convexo. Esse resultado fornece uma justificativa matemática rigorosa para a HLP: o espaço de decisão do classificador semântico não precisa varrer infinitos pontos de $\Delta^3$, podendo concentrar sua atenção nos vértices de transição da frente de Pareto (ex: regimes de velocidade máxima, margem de segurança e suavidade).
+O Teorema 1 de Alegre et al. (2026, originalmente Teorema 7 de Roijers, 2016) afirma que, dado um conjunto finito de políticas $\Pi$, o peso $\mathbf{w}$ de maior perda de utilidade $\Delta(\mathbf{w}, \Pi)$ é um dos *corner weights* dos vetores de valor de $\Pi$. O teorema trata de onde **treinar** para melhorar um conjunto de políticas; ele **não** justifica restringir as escolhas de uma HLP contextual aos vértices do simplex, já que o $\mathbf{w}$ ótimo para um contexto de navegação pode ser qualquer ponto de $\Delta^2$. A aplicação do resultado à HLP permanece uma hipótese a investigar, não uma garantia.
 
 ### 8.4 Benchmarking com MOTD3 Contínuo Off-Policy
 Para validação comparativa rigorosa da arquitetura MOPPO (que opera *On-Policy* vetorizado em GPU), o algoritmo **MOTD3** (*Multi-Objective Twin Delayed DDPG*, detalhado no Apêndice B.4 de Alegre et al., 2026 e disponível na biblioteca `morl-baselines`) servirá como baseline representativo do estado da arte de MORL *Off-Policy* contínuo.
@@ -181,5 +181,5 @@ Para validação comparativa rigorosa da arquitetura MOPPO (que opera *On-Policy
 
 ## 9. Conclusão
 
-O projeto une a robustez física de contato do Husky A200 simulado no Isaac Lab à flexibilidade matemática do aprendizado por reforço multiobjetivo. A arquitetura proposta estabelece um fluxo contínuo onde uma única política de controle aprende o espectro completo de comportamentos do robô, enquanto uma camada semântica contextual decide dinamicamente o equilíbrio ideal entre rapidez, conforto mecânico e segurança.
+O projeto une a robustez física de contato do Jackal simulado no Isaac Lab à flexibilidade matemática do aprendizado por reforço multiobjetivo. A arquitetura proposta estabelece um fluxo contínuo onde uma única política de controle aprende o espectro completo de comportamentos do robô, enquanto uma camada semântica contextual decide dinamicamente o equilíbrio ideal entre rapidez, conforto mecânico e segurança.
 

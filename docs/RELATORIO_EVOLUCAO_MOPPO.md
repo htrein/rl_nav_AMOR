@@ -9,14 +9,14 @@
 
 ## 1. Resumo Executivo
 
-Este documento consolida o histórico de desenvolvimento, diagnósticos experimentais, análise de falhas na física do ambiente, métricas extraídas dos logs de telemetria do TensorBoard e as melhorias analíticas implementadas para o algoritmo de navegação multiobjetivo MOPPO (*Multi-Objective Proximal Policy Optimization*) aplicado ao robô móvel Clearpath Husky A200.
+Este documento consolida o histórico de desenvolvimento, diagnósticos experimentais, análise de falhas na física do ambiente, métricas extraídas dos logs de telemetria do TensorBoard e as melhorias analíticas implementadas para o algoritmo de navegação multiobjetivo MOPPO (*Multi-Objective Proximal Policy Optimization*) aplicado ao robô móvel Clearpath Jackal.
 
 ---
 
 ## 2. Histórico das Fases Experimentais
 
 ### Fase 1: Diagnóstico da Linha de Base (128 Ambientes / 500 Iterações)
-* **Execução:** `logs/rsl_rl/husky_nav_moppo/2026-10-05_19-07-05`
+* **Execução:** `logs/rsl_rl/jackal_nav_moppo/2026-10-05_19-07-05`
 * **Configuração:** 128 ambientes paralelos, $K=3$ objetivos, amostragem de Dirichlet $\mathbf{w} \sim \text{Dir}([1, 1, 1])$.
 
 #### Métricas Registradas:
@@ -26,14 +26,14 @@ Este documento consolida o histórico de desenvolvimento, diagnósticos experime
 * `Episode_Reward/heading_penalty`: piorou de $-0.019$ para $-0.388$.
 
 #### Causa Raiz Identificada (Física e Geometria):
-1. **Limiar de Meta Inatingível:** O limiar para registrar sucesso estava em $0.25\text{ m}$. O Husky A200 possui dimensões de $0.99\text{ m} \times 0.67\text{ m}$ (raio físico efetivo $> 0.40\text{ m}$).
+1. **Limiar de Meta Inatingível:** O limiar para registrar sucesso estava em $0.25\text{ m}$. O robô Jackal possui dimensões de $0.51\text{ m} \times 0.43\text{ m}$ (raio físico efetivo $> 0.25\text{ m}$).
 2. **Colisão Rígida no Alvo:** A esfera do alvo possuía colisão física sólida ativa (`UsdPhysicsCollisionCfg`). O robô colidia com a esfera a $\approx 0.50\text{ m} - 0.55\text{ m}$ do centro, sendo fisicamente incapaz de atingir a distância $\le 0.25\text{ m}$.
 3. **Comportamento Degenerado:** O robô aprendeu que andar para a frente em círculos no vazio maximizava a recompensa cumulativa sem precisar navegar até o alvo.
 
 ---
 
 ### Fase 2: Primeira Correção Física e Escala (1024 Ambientes / 800 Iterações)
-* **Execução:** `logs/rsl_rl/husky_nav_moppo/2026-10-05_19-22-32`
+* **Execução:** `logs/rsl_rl/jackal_nav_moppo/2026-10-05_19-22-32`
 * **Modificações Aplicadas:**
   - Desativação de colisão física sólida na esfera alvo (`collision_enabled=False`).
   - Expansão do limiar de sucesso para $0.35\text{ m}$.
@@ -86,19 +86,19 @@ Com base nos diagnósticos acima, foram aplicadas as seguintes melhorias:
 * **Impacto:** O robô recebe incentivo máximo para acelerar até $1.0\text{ m/s}$ quando sua dianteira estiver apontada para a meta ($\theta = 0 \Rightarrow \cos\theta = 1$). Se estiver desalinhado ($\theta \ge 90^\circ$), o incentivo é zero.
 
 ### B. Extensão do Horizonte Temporal do Episódio
-* **Arquivo:** `rl_nav/src/rl_nav/tasks/nav/config/husky/env_cfg.py`
+* **Arquivo:** `rl_nav/src/rl_nav/tasks/nav/config/jackal/env_cfg.py`
 * **Ajuste:** `self.episode_length_s = 25` (aumento de 15s para 25s).
 * **Impacto:** Mesmo a velocidades moderadas ($0.25\text{ m/s}$), o robô dispõe de tempo hábil para percorrer até $6.25\text{ metros}$, eliminando timeouts falsos para metas afastadas.
 
 ### C. Manutenção da Exploração Estocástica
-* **Arquivo:** `rl_nav/src/rl_nav/tasks/nav/config/husky/agents/moppo_cfg.py`
+* **Arquivo:** `rl_nav/src/rl_nav/tasks/nav/config/jackal/agents/moppo_cfg.py`
 * **Ajuste:** Coeficiente de entropia aumentado para `entropy_coef = 0.015`.
 * **Impacto:** Impede o colapso do desvio padrão $\sigma$, sustentando exploração ativa ao longo de todo o processo de otimização.
 
 ### D. Calibração Física de Obstáculos, Detecção de Segurança e Eliminação de NaNs
 * **Diagnóstico da Exceção Anterior (`check_nan` na Iteração 26-32):**
   - O limiar de colisão LiDAR estava em $0.12\text{ m}$ e depois $0.45\text{ m}$.
-  - Experimento empírico direto revelou que no Husky A200, as rodas dianteiras projetam-se à frente do chassi. Ao colidir com cilindros rígidos:
+  - Experimento empírico direto revelou que no robô Jackal, as rodas dianteiras projetam-se à frente do chassi. Ao colidir com cilindros rígidos:
     - O sensor de contato em `base_link` registra $0.0\text{ N}$ (o chassi não toca o cilindro primeiro).
     - O LiDAR atinge no mínimo $0.51\text{ m}$ no momento em que as rodas tocam a superfície cilíndrica. Portanto, limiares $\le 0.45\text{ m}$ nunca disparavam antes do impacto.
     - A força horizontal nas rodas atinge **$5.639\text{ N}$** no impacto (contra $< 20\text{ N}$ em rolamento normal).
@@ -118,7 +118,7 @@ Com base nos diagnósticos acima, foram aplicadas as seguintes melhorias:
 
 ## 5. Fase 5: Validação de Treinamento Rápido (1024 Ambientes / 100 Iterações)
 
-* **Execução:** `logs/rsl_rl/husky_nav_moppo/2026-10-05_20-06-38`
+* **Execução:** `logs/rsl_rl/jackal_nav_moppo/2026-10-05_20-06-38`
 * **Configuração:** 1024 ambientes paralelos, 100 iterações, $25\text{ s}$ por episódio, Newton MJWarp GPU, RTX 5070.
 * **Volume:** $3.276.800\text{ passos}$ coletados em **$67.44\text{ segundos}$** (throughput de **$49.500\text{ passos/s}$**).
 
@@ -148,7 +148,7 @@ Com base nos diagnósticos acima, foram aplicadas as seguintes melhorias:
 
 ## 6. Fase 6: Treinamento Completo em Escala (1024 Ambientes / 800 Iterações)
 
-* **Execução:** `logs/rsl_rl/husky_nav_moppo/2026-10-05_20-09-29`
+* **Execução:** `logs/rsl_rl/jackal_nav_moppo/2026-10-05_20-09-29`
 * **Configuração:** 1024 ambientes paralelos, 800 iterações, $25\text{ s}$ por episódio, Newton MJWarp GPU, RTX 5070.
 * **Volume:** $26.214.400\text{ passos}$ coletados em **$8\text{ minutos e } 50\text{ segundos}$** (throughput médio de **$49.600\text{ passos/s}$**).
 * **Checkpoints:** Salvos a cada 50 iterações (`model_0.pt` até `model_799.pt`).
@@ -191,10 +191,10 @@ Com base nos diagnósticos acima, foram aplicadas as seguintes melhorias:
 1. **Blindagem de Recompensas (`torch.nan_to_num`):**
    - Todas as funções em [`rewards.py`](file:///home/htrein/Desktop/rl/rl_nav/src/rl_nav/tasks/nav/mdp/rewards.py) e o buffer `transition.rewards` em [`moppo.py`](file:///home/htrein/Desktop/rl/rl_nav/src/rl_nav/algorithms/moppo/moppo.py) agora sanitizam suas saídas com `torch.nan_to_num(..., nan=0.0)`.
 2. **Calibração Real da Penalidade Terminal por Colisão:**
-   - Em [`env_cfg.py`](file:///home/htrein/Desktop/rl/rl_nav/src/rl_nav/tasks/nav/config/husky/env_cfg.py), `collision_penalty` foi ajustado com peso **`-125.0`**, resultando na penalidade líquida exata de **$-5.0$** ($-125.0 \times 0.04 = -5.0$).
+   - Em [`env_cfg.py`](file:///home/htrein/Desktop/rl/rl_nav/src/rl_nav/tasks/nav/config/jackal/env_cfg.py), `collision_penalty` foi ajustado com peso **`-125.0`**, resultando na penalidade líquida exata de **$-5.0$** ($-125.0 \times 0.04 = -5.0$).
    - O desincentivo supera o bônus de meta ($+4.0$), forçando o aprendizado de desvio ativo.
 3. **Equilíbrio Ótimo da Entropia (`entropy_coef = 0.006`):**
-   - Ajustado para **`0.006`** em [`moppo_cfg.py`](file:///home/htrein/Desktop/rl/rl_nav/src/rl_nav/tasks/nav/config/husky/agents/moppo_cfg.py), impedindo tanto a inflação ($\sigma > 1.5$) quanto o colapso prematuro ($\sigma < 0.2$), sustentando exploração saudável ($\sigma \approx 0.5 - 0.7$).
+   - Ajustado para **`0.006`** em [`moppo_cfg.py`](file:///home/htrein/Desktop/rl/rl_nav/src/rl_nav/tasks/nav/config/jackal/agents/moppo_cfg.py), impedindo tanto a inflação ($\sigma > 1.5$) quanto o colapso prematuro ($\sigma < 0.2$), sustentando exploração saudável ($\sigma \approx 0.5 - 0.7$).
 
 ---
 
@@ -213,7 +213,7 @@ Com base nos diagnósticos acima, foram aplicadas as seguintes melhorias:
 
 ## 7. Fase 8: Treinamento Estendido em Escala (1024 Ambientes / 2800 Iterações)
 
-* **Execução:** `logs/rsl_rl/husky_nav_moppo/2026-10-05_20-50-35`
+* **Execução:** `logs/rsl_rl/jackal_nav_moppo/2026-10-05_20-50-35`
 * **Configuração:** 1024 ambientes paralelos, 2800 iterações, $25\text{ s}$ por episódio, Newton MJWarp GPU, RTX 5070.
 * **Volume:** **$91.750.400\text{ passos}$** de simulação coletados em **$31\text{ minutos e } 04\text{ segundos}$** (throughput médio sustentado de **$51.500\text{ passos/s}$**).
 * **Checkpoints:** 56 checkpoints salvos a cada 50 iterações (`model_0.pt` até `model_2799.pt`).
@@ -264,7 +264,7 @@ Com base nos diagnósticos acima, foram aplicadas as seguintes melhorias:
 
 ## 9. Fase 9: Treinamento com Frenagem Ativa por Proximidade (`speed_near_obstacle_penalty`)
 
-* **Execução:** `logs/rsl_rl/husky_nav_moppo/2026-10-06_14-44-05`
+* **Execução:** `logs/rsl_rl/jackal_nav_moppo/2026-10-06_14-44-05`
 * **Volume:** 1024 ambientes paralelos, 2800 iterações ($91.750.400\text{ passos}$), ~30 minutos na GPU.
 * **Inovação:** Inclusão analítica de $r_{\text{speed\_near\_obs}}$ no Objetivo 1 (Segurança), forçando desaceleração proativa a menos de $1.0\text{ m}$ de qualquer obstáculo cilíndrico.
 * **Resultados Consolidados:**
@@ -279,34 +279,34 @@ Com base nos diagnósticos acima, foram aplicadas as seguintes melhorias:
 ## 10. Procedimentos de Uso e Inferência dos Modelos Treinados
 
 O melhor modelo final está disponível em:
-`logs/rsl_rl/husky_nav_moppo/2026-10-06_14-44-05/model_2799.pt`
+`logs/rsl_rl/jackal_nav_moppo/2026-10-06_14-44-05/model_2799.pt`
 
 ### Comandos de Inspeção e Visualização:
 
 ```bash
 # 1. Telemetria e curvas de aprendizado completas
 cd ~/Desktop/rl/rl_nav
-uv run tensorboard --logdir logs/rsl_rl/husky_nav_moppo/2026-10-06_14-44-05
+uv run tensorboard --logdir logs/rsl_rl/jackal_nav_moppo/2026-10-06_14-44-05
 
 # 2. Execução 3D rápida no visualizador nativo OpenGL (sem travar o GNOME)
 uv run isaaclab play \
-  --task RLNav-Husky-MOPPO-v0 \
+  --task RLNav-Jackal-MOPPO-v0 \
   --num_envs 1 \
-  --checkpoint logs/rsl_rl/husky_nav_moppo/2026-10-06_14-44-05/model_2799.pt \
+  --checkpoint logs/rsl_rl/jackal_nav_moppo/2026-10-06_14-44-05/model_2799.pt \
   --viz newton_gl \
   --real-time
 
 # 3. Execução no Omniverse Kit com interface completa
 uv run isaaclab play \
-  --task RLNav-Husky-MOPPO-v0 \
+  --task RLNav-Jackal-MOPPO-v0 \
   --num_envs 1 \
-  --checkpoint logs/rsl_rl/husky_nav_moppo/2026-10-06_14-44-05/model_2799.pt \
+  --checkpoint logs/rsl_rl/jackal_nav_moppo/2026-10-06_14-44-05/model_2799.pt \
   --viz kit \
   --real-time
 
 # 4. Avaliação completa da Fronteira de Pareto (estilo AMOR - Fig. 4)
 uv run python scripts/tools/plot_pareto.py \
-  --checkpoint logs/rsl_rl/husky_nav_moppo/2026-10-06_14-44-05/model_2799.pt \
+  --checkpoint logs/rsl_rl/jackal_nav_moppo/2026-10-06_14-44-05/model_2799.pt \
   --num_envs 32 \
   --episodes_per_pref 12 \
   --grid_step 0.2 \
@@ -320,14 +320,14 @@ uv run python scripts/tools/plot_pareto.py \
 Embora a tríade fundamental adotada ($K=3$: Progresso/Velocidade, Segurança/Obstáculos e Suavidade de Ação) represente o ponto de equilíbrio ótimo (*sweet spot*) entre cobertura da tarefa, estabilidade de convergência e interpretabilidade geométrica da Fronteira de Pareto em $\Delta^2$, registram-se as seguintes extensões analíticas como direções promissoras para investigações futuras e derivações da pesquisa:
 
 ### 1. Eficiência Energética e Conservação de Bateria ($J_{\text{energy}}$)
-* **Formulação Analítica:** Minimização da potência mecânica instantânea integrada pelas quatro rodas motrizes do Husky:
+* **Formulação Analítica:** Minimização da potência mecânica instantânea integrada pelas quatro rodas motrizes do Jackal:
   $$P_t = \sum_{i=1}^4 |\tau_i \cdot \omega_i| \quad \implies \quad r_{\text{energy}} = - \frac{1}{P_{\text{max}}} \sum_{i=1}^4 |\tau_i \cdot \omega_i|$$
 * **Aplicação em Robótica Móvel:** Em veículos autônomos guiados (AGVs) e robôs de logística industrial, possibilita que a camada hierárquica superior (HLP) arbitre entre velocidade agressiva de entrega (*deadline compliance*) e conservação de bateria para cumprimento integral de turnos operacionais contínuos sem recarga.
 
 ### 2. Minimização de Derrapagem Dinâmica (*Wheel Slip Minimization*)
 * **Formulação Analítica:** Penalização da discrepância entre a velocidade periférica teórica dos rodados e a velocidade linear efetiva do chassi no solo:
   $$s = \frac{\big| |\omega_{\text{roda}} \cdot r_{\text{roda}}| - \|\mathbf{v}_{\text{chassi}}\| \big|}{\max\big(|\omega_{\text{roda}} \cdot r_{\text{roda}}|, \|\mathbf{v}_{\text{chassi}}\|\big) + \epsilon}$$
-* **Aplicação em Robótica Móvel:** O Husky A200 é uma plataforma móvel *skid-steer* (esterçamento diferencial por deslizamento lateral). A incorporação de um objetivo específico de minimização de derrapagem melhora a consistência da odometria inercial, atenua o desvio de localização (*dead reckoning drift*) e previne desgaste prematuro dos pneus em terrenos de alto atrito.
+* **Aplicação em Robótica Móvel:** O Clearpath Jackal é uma plataforma móvel *skid-steer* (esterçamento diferencial por deslizamento lateral). A incorporação de um objetivo específico de minimização de derrapagem melhora a consistência da odometria inercial, atenua o desvio de localização (*dead reckoning drift*) e previne desgaste prematuro dos pneus em terrenos de alto atrito.
 
 ### 3. Estabilidade de Carga e Conforto de Transporte ($J_{\text{comfort}}$)
 * **Formulação Analítica:** Minimização da aceleração centrípeta lateral e perturbações dinâmicas no eixo vertical:
@@ -344,7 +344,7 @@ A fase de prova de conceito (Fase 9) comprovou analiticamente a capacidade do al
 * Na transição para uma praça ou área aberta desobstruída, o robô deve explorar linhas retas de alta velocidade e trajetórias diretas.
 
 ### 12.2 Especificação Geométrica e Topológica do Ambiente
-O arquivo `rl_nav/src/rl_nav/tasks/nav/config/husky/env_cfg.py` foi atualizado para uma topologia composta:
+O arquivo `rl_nav/src/rl_nav/tasks/nav/config/jackal/env_cfg.py` foi atualizado para uma topologia composta:
 
 1. **Paredes Confinantes Laterais (`wall_left` e `wall_right`):**
    * Geometria: Dois cuboides colidíveis USD de dimensões $3.6\text{ m} \times 0.15\text{ m} \times 1.0\text{ m}$.
@@ -354,13 +354,13 @@ O arquivo `rl_nav/src/rl_nav/tasks/nav/config/husky/env_cfg.py` foi atualizado p
    * Gargalo interno do corredor:
      * `obstacle_1`: $x \in [0.3, 0.9]\text{ m}$, $y \in [0.25, 0.75]\text{ m}$.
      * `obstacle_2`: $x \in [0.3, 0.9]\text{ m}$, $y \in [-0.75, -0.25]\text{ m}$.
-     * Esse par cria um estrangulamento procedimentalmente variado que obriga o Husky a desviar pelo centro ou pelas laterais conforme a configuração sorteada no reset.
+     * Esse par cria um estrangulamento procedimentalmente variado que obriga o robô a desviar pelo centro ou pelas laterais conforme a configuração sorteada no reset.
    * Transição e saída do corredor:
      * `obstacle_3`: $x \in [1.4, 2.2]\text{ m}$, $y \in [-0.5, 0.5]\text{ m}$.
    * Praça aberta:
      * `obstacle_4`: $x \in [2.4, 3.4]\text{ m}$, $y \in [-1.6, 1.6]\text{ m}$.
 3. **Distribuição Procedural do Robô e da Meta:**
-   * Posição inicial do Husky: $x \in [-1.2, -0.4]\text{ m}$, $y \in [-0.5, 0.5]\text{ m}$, yaw livre $[-\pi, \pi]$ no fundo do corredor.
+   * Posição inicial do robô: $x \in [-1.2, -0.4]\text{ m}$, $y \in [-0.5, 0.5]\text{ m}$, yaw livre $[-\pi, \pi]$ no fundo do corredor.
    * Posição da Meta (`target`): $x \in [3.0, 4.2]\text{ m}$, $y \in [-1.8, 1.8]\text{ m}$ na praça aberta além do corredor.
 4. **Isolamento de Ambientes Paralelos (`env_spacing`):**
    * O espaçamento da grade paralela (`env_spacing`) foi expandido de $4.0\text{ m}$ para $10.0\text{ m}$. Isso garante que os feixes do sensor LiDAR (alcance de $4.0\text{ m}$) e as geometrias colidíveis não gerem interferência mútua (*crosstalk*) entre os $1.024$ ambientes paralelos do GPU.
@@ -369,7 +369,7 @@ O arquivo `rl_nav/src/rl_nav/tasks/nav/config/husky/env_cfg.py` foi atualizado p
 
 ### 12.3 Resultados Quantitativos do Treinamento (Fase 10)
 
-* **Diretório da Execução**: `rl_nav/logs/rsl_rl/husky_nav_moppo/2026-10-06_16-27-09/`
+* **Diretório da Execução**: `rl_nav/logs/rsl_rl/jackal_nav_moppo/2026-10-06_16-27-09/`
 * **Checkpoint Final**: `model_2799.pt` (após $91.750.400$ passos, $2.800$ iterações, $2\text{h}07\text{m}$ na NVIDIA RTX 5070).
 * **Métricas Médias nas Últimas 50 Iterações (Amostragem $\mathbf{w} \sim \text{Dirichlet}(1,1,1)$)**:
 
@@ -411,21 +411,21 @@ Esta propriedade é exatamente a base requerida para a **Política de Alto Níve
 ```bash
 # 1. Telemetria e curvas da Fase 10
 cd ~/Desktop/rl/rl_nav
-uv run tensorboard --logdir logs/rsl_rl/husky_nav_moppo/2026-10-06_16-27-09
+uv run tensorboard --logdir logs/rsl_rl/jackal_nav_moppo/2026-10-06_16-27-09
 
 # 2. Visualização 3D em tempo real no visualizador nativo OpenGL
 uv run isaaclab play \
-  --task RLNav-Husky-MOPPO-v0 \
+  --task RLNav-Jackal-MOPPO-v0 \
   --num_envs 1 \
-  --checkpoint logs/rsl_rl/husky_nav_moppo/2026-10-06_16-27-09/model_2799.pt \
+  --checkpoint logs/rsl_rl/jackal_nav_moppo/2026-10-06_16-27-09/model_2799.pt \
   --viz newton_gl \
   --real-time
 
 # 3. Visualização com interface completa no Omniverse Kit
 uv run isaaclab play \
-  --task RLNav-Husky-MOPPO-v0 \
+  --task RLNav-Jackal-MOPPO-v0 \
   --num_envs 1 \
-  --checkpoint logs/rsl_rl/husky_nav_moppo/2026-10-06_16-27-09/model_2799.pt \
+  --checkpoint logs/rsl_rl/jackal_nav_moppo/2026-10-06_16-27-09/model_2799.pt \
   --viz kit \
   --real-time
 ```

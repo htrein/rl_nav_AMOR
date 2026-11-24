@@ -1,0 +1,179 @@
+% ==============================================================================
+% Referencias do Projeto AMOR-Nav
+% Cada entrada abaixo contem um comentario indicando onde e como foi usada
+% no desenvolvimento do projeto.
+% ==============================================================================
+
+% Onde foi usado: rl_nav/src/rl_nav/algorithms/moppo/ e tasks/nav/barn_hlp_env.py
+% O que foi usado: Base teorica e algoritmo central do projeto (MOPPO). Usamos a
+%   formulacao de critico vetorial, a escalarizacao de vantagens no espaco de Pareto,
+%   a amostragem de preferencias via distribuicao de Dirichlet e a divisao hierarquica
+%   entre uma politica de alto nivel (HLP) e uma de baixo nivel (LLP).
+@article{alegre2025amor,
+  author    = {Alegre, Lucas N. and Zhang, Zhaoming and Bazzan, Ana L. C. and da Silva, Bruno C. and Komura, Taku},
+  title     = {{AMOR}: Adapting Multi-Objective Reinforcement Learning for Character Animation and Locomotion},
+  journal   = {ACM Transactions on Graphics (TOG)},
+  year      = {2025},
+  note      = {Proceedings of ACM SIGGRAPH 2025}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/barn_loader.py e scripts/tools/eval_barn.py
+% O que foi usado: Protocolo experimental do benchmark BARN. Usamos a divisao padrao
+%   de mundos (250 para treino e 50 para teste, sorteados aleatoriamente no paper) e
+%   a metrica de tempo de travessia (limite de 50s; falhas contam 50s + 20s).
+@inproceedings{xiao2021applr,
+  author    = {Xu, Zifan and Dhamankar, Gauraang and Nair, Anirudh and Xiao, Xuesu and Warnell, Garrett and Liu, Bo and Wang, Zizhao and Stone, Peter},
+  title     = {{APPLR}: Adaptive Planner Parameter Learning from Reinforcement},
+  booktitle = {IEEE International Conference on Robotics and Automation (ICRA)},
+  year      = {2021}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/barn_loader.py e barn_env_cfg.py
+% O que foi usado: Conjunto de 300 ambientes de navegacao com obstaculos cilindricos.
+%   Usamos as matrizes de ocupacao (grid_*.npy), as coordenadas geometricas dos cilindros
+%   (raio de 0.075m, espacamento de 0.15m) e as dimensoes da arena (14m x 5m) com o Jackal.
+@inproceedings{perille2020barn,
+  author    = {Perille, Daniel and Truong, Arnold and Xiao, Xuesu and Stone, Peter},
+  title     = {Benchmarking Metric Ground Navigation in Cluttered Environments},
+  booktitle = {IEEE International Symposium on Safety, Security, and Rescue Robotics (SSRR)},
+  pages     = {116--121},
+  year      = {2020},
+  organization = {IEEE}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/mdp/clearance.py e rewards.py
+% O que foi usado: Conceito de velocidades admissiveis ao longo de arcos de comando.
+%   Usamos a integracao cinematica para projetar a pegada do robo e penalizar comandos
+%   que aumentem o risco de colisao (action_conditioned_safety_penalty). Alem disso,
+%   o DWA serve como baseline classico de comparacao no benchmark BARN.
+@article{fox1997dwa,
+  author    = {Fox, Dieter and Burgard, Wolfram and Thrun, Sebastian},
+  title     = {The Dynamic Window Approach to Collision Avoidance},
+  journal   = {IEEE Robotics \& Automation Magazine},
+  volume    = {4},
+  number    = {1},
+  pages     = {23--33},
+  year      = {1997},
+  publisher = {IEEE}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py e jackal_cfg.py
+% O que foi usado: Framework de simulacao fisica em GPU. Usamos os gerenciadores de
+%   ambiente (ManagerBasedRLEnvCfg), o sensor RayCaster para simular o LiDAR e o
+%   carregamento do modelo USD do Clearpath Jackal.
+@inproceedings{mittal2023isaaclab,
+  author    = {Mittal, Mayank and Yu, Calvin and Yu, Qinxi and Liu, Jingzhou and Rudin, Nikita and Hoeller, David and Yuan, Jia Lin and Singh, Rohit and Guo, Yunrong and Mazhar, Hammad and Mandlekar, Ajay and Babich, Buck and State, Gavriel and Hutter, Marco and Garg, Animesh},
+  title     = {{Orbit}: A Unified Simulation Framework for Interactive Robot Learning via {Tensors}},
+  booktitle = {IEEE Robotics and Automation Letters},
+  volume    = {8},
+  number    = {6},
+  pages     = {3740--3747},
+  year      = {2023},
+  publisher = {IEEE}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/algorithms/moppo/moppo.py e rsl_rl_ppo_cfg.py
+% O que foi usado: Algoritmo base de otimizacao por gradiente de politica. A biblioteca
+%   RSL-RL implementa o PPO original, do qual herdamos a estrutura de clipping de razao
+%   e atualizacao de redes para estender ao caso multiobjetivo.
+@article{schulman2017ppo,
+  author    = {Schulman, John and Wolski, Filip and Dhariwal, Prafulla and Radford, Alec and Klimov, Oleg},
+  title     = {Proximal Policy Optimization Algorithms},
+  journal   = {arXiv preprint arXiv:1707.06347},
+  year      = {2017}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/algorithms/moppo/moppo.py
+% O que foi usado: Formulacao da funcao de perda do critico vetorial. O critico
+%   aprende a estimar o valor esperado de multiplos objetivos simultaneamente por meio
+%   da regressao do erro quadratico medio multiobjetivo.
+@inproceedings{yang2019moppo,
+  author    = {Yang, Runzhe and Sun, Xingyuan and Narasimhan, Karthik},
+  title     = {A Generalized Algorithm for Multi-Objective Reinforcement Learning and Policy Adaptation},
+  booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
+  volume    = {32},
+  pages     = {14610--14621},
+  year      = {2019}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/utils/morl_metrics.py e algorithms/moppo/moppo.py
+% O que foi usado: Metodos analiticos de Generalized Policy Improvement (GPI), selecao
+%   de pesos extremos/vertices (corner weights) e penalizacao por Lower Confidence
+%   Bound (uGPI LCB) para reduzir oscilacoes sob incerteza epistemica no treino da LLP.
+@article{alegre2026gpi,
+  author    = {Alegre, Lucas N. and Bazzan, Ana L. C. and Roijers, Diederik M. and Now{\'e}, Ann and da Silva, Bruno C.},
+  title     = {Generalized policy improvement for efficient and robust multi-objective reinforcement learning},
+  journal   = {Autonomous Agents and Multi-Agent Systems},
+  volume    = {40},
+  number    = {1},
+  pages     = {12},
+  year      = {2026},
+  publisher = {Springer}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/planner.py e mdp/observations.py
+% O que foi usado: Alavanca 1 (Orientacao Tangente de Lookahead / Curvature).
+%   Projecao e extracao do vetor tangente unitario do caminho planejado para a observacao
+%   do ator em passagens estreitas.
+@article{zhang2025drldclp,
+  author    = {Zhang, Junlin and Liu, Ming and Xiao, Xuesu},
+  title     = {{DRL-DCLP}: Deep Reinforcement Learning with Directional Clearance and Lookahead Planning for Mobile Robot Navigation in Dense Clutter},
+  journal   = {IEEE Robotics and Automation Letters (RA-L)},
+  volume    = {10},
+  number    = {2},
+  pages     = {1240--1247},
+  year      = {2025},
+  publisher = {IEEE}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/mdp/rewards.py (chokepoint_angular_damping_penalty)
+% O que foi usado: Alavanca 2 (Amortecimento Angular em Gargalos).
+%   Penalizacao quadratica de velocidade angular condicionada a folga minima inferior ao limiar critico.
+@inproceedings{tai2017virtualtoreal,
+  author    = {Tai, Lei and Paolo, Giuseppe and Liu, Ming},
+  title     = {Virtual-to-real deep reinforcement learning for robot navigation},
+  booktitle = {IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)},
+  pages     = {45--50},
+  year      = {2017},
+  organization = {IEEE}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/mdp/actions.py (action_mode="curvature")
+% O que foi usado: Alavanca 3 (Espaco de Acao em Curvatura kappa).
+%   Vinculo cinematico omega = kappa * v para escalonar rotacoes suavemente com a velocidade de translacao.
+@article{morales2009curvature,
+  author    = {Morales, Yoichi and Carballo, Alexander and Kemmotsu, Takayuki and Kuno, Yoshinori and Kuroda, Yoji},
+  title     = {Curvature-based trajectory generation for mobile robots},
+  journal   = {IEEE Transactions on Robotics},
+  volume    = {25},
+  number    = {1},
+  pages     = {219--226},
+  year      = {2009},
+  publisher = {IEEE}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/mdp/events.py (reset_barn_world_curriculum)
+% O que foi usado: Alavanca 4 (Curriculum Learning por Densidade de Obstaculos).
+%   Amostragem curricular progressiva de ambientes de treino conforme o avanco dos passos.
+@inproceedings{bengio2009curriculum,
+  author    = {Bengio, Yoshua and Louradour, J{\'e}r{\^o}me and Collobert, Ronan and Weston, Jason},
+  title     = {Curriculum learning},
+  booktitle = {International Conference on Machine Learning (ICML)},
+  pages     = {41--48},
+  year      = {2009}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py
+% O que foi usado: Alavanca 5 (Memoria Temporal / Frame-Stacking de Inercia Skid-Steer).
+%   Empilhamento temporal de velocidades e acoes anteriores para acomodar efeitos nao-markovianos de contato.
+@article{rudin2022learning,
+  author    = {Rudin, Nikita and Hoeller, David and Reist, Philipp and Hutter, Marco},
+  title     = {Learning to walk in minutes using massively parallel deep reinforcement learning},
+  journal   = {Science Robotics},
+  volume    = {7},
+  number    = {68},
+  pages     = {eabk2822},
+  year      = {2022},
+  publisher = {American Association for the Advancement of Science}
+}
+

@@ -1,6 +1,6 @@
 # Proposta de Integração: Política MOPPO no Workspace robotica2026_ws (Pioneer 3-DX)
 
-Este documento descreve o plano técnico e os requisitos de engenharia para transferir e executar a política de navegação neural multiobjetivo (**MOPPO / AMOR-Nav**), treinada no simulador NVIDIA Isaac Lab com o robô Clearpath Husky A200, dentro da stack de robótica móvel do workspace **`robotica2026_ws`** com a plataforma **Pioneer 3-DX (P3-DX)** sob os ambientes **MobileSim** e **Gazebo**.
+Este documento descreve o plano técnico e os requisitos de engenharia para transferir e executar a política de navegação neural multiobjetivo (**MOPPO / AMOR-Nav**), treinada no simulador NVIDIA Isaac Lab com o robô Clearpath Jackal, dentro da stack de robótica móvel do workspace **`robotica2026_ws`** com a plataforma **Pioneer 3-DX (P3-DX)** sob os ambientes **MobileSim** e **Gazebo**.
 
 ---
 
@@ -19,13 +19,13 @@ $$\mathbf{w} = [w_{\text{vel}}, w_{\text{seg}}, w_{\text{suav}}] \in \Delta^3$$
 
 Ambos os robôs operam sob a cinemática diferencial não-holonômica (*Unicycle Model*). Os comandos de velocidade angular e linear compartilham o mesmo tipo de mensagem e limites proporcionais:
 
-| Propriedade | Treinamento Isaac Lab (Husky A200) | Ambiente Alvo (Pioneer 3-DX / Aria) | Compatibilidade |
+| Propriedade | Treinamento Isaac Lab (Jackal) | Ambiente Alvo (Pioneer 3-DX / Aria) | Compatibilidade |
 | :--- | :--- | :--- | :--- |
 | **Tipo de Controle** | Cinemática Unicycle $(v, \omega)$ | Cinemática Unicycle $(v, \omega)$ | 100% Idêntico |
 | **Tópico de Saída** | `geometry_msgs/msg/Twist` (`cmd_vel`) | `geometry_msgs/msg/Twist` (`cmd_vel`) | Direto |
 | **Velocidade Linear ($v$)** | $[-0.2, 1.0]\text{ m/s}$ | $[0.0, 0.7\text{ a }1.2]\text{ m/s}$ | Compatível |
 | **Velocidade Angular ($\omega$)** | $[-2.0, 2.0]\text{ rad/s}$ | $[-2.0, 2.0]\text{ rad/s}$ | Compatível |
-| **Massa da Base** | $46\text{ kg}$ (chassi pesado 4x4) | $9\text{ kg}$ (base leve de 2 rodas + caster) | Pioneer responde com menor inércia |
+| **Massa da Base** | $17\text{ kg}$ (chassi 4x4 compacto) | $9\text{ kg}$ (base leve de 2 rodas + caster) | Pioneer responde com menor inércia |
 | **Driver de Motores** | Simulação Newton (juntas do chassi) | Nó `PhiROS2Aria` (MobileSim / Robô Real) | O Aria traduz `cmd_vel` nativamente |
 
 ---
@@ -117,7 +117,7 @@ class MOPPONavigatorNode(Node):
         super().__init__('moppo_navigator')
 
         # Checkpoint treinado no Isaac Lab
-        checkpoint_path = "/home/htrein/Desktop/rl/logs/rsl_rl/husky_nav_moppo/2026-10-06_16-27-09/model_2799.pt"
+        checkpoint_path = "/home/htrein/Desktop/rl/rl_nav/logs/rsl_rl/jackal_barn_moppo/model_6996.pt"
         self.load_policy(checkpoint_path)
 
         # Inscrições nos tópicos da stack do Pioneer
@@ -195,9 +195,9 @@ Para validar a política neural no ambiente de robótica:
 ## 6. Considerações de Transferência e Limitações
 
 1. **Diferença de Massa e Inércia:**
-   * O Husky A200 possui $46\text{ kg}$, enquanto o Pioneer 3-DX possui cerca de $9\text{ kg}$. 
-   * Na prática, o Pioneer reagirá com acelerações mais rápidas e menor escorregamento lateral do que o Husky, tornando o controle mais estável e responsivo.
+   * O Jackal possui cerca de $17\text{ kg}$, enquanto o Pioneer 3-DX possui cerca de $9\text{ kg}$. 
+   * Na prática, o Pioneer reagirá com acelerações mais rápidas e menor escorregamento lateral do que o Jackal, tornando o controle mais estável e responsivo.
 2. **Geometria de Colisão:**
-   * O raio do Pioneer ($R \approx 0.25\text{ m}$) é ligeiramente menor que o do Husky ($R \approx 0.35\text{ m}$). A margem de segurança aprendida pelo modelo proverá uma folga confortável adicional em passagens estreitas.
+   * O raio do Pioneer ($R \approx 0.25\text{ m}$) é muito próximo ao do Jackal ($R \approx 0.21\text{ m}$). A margem de segurança aprendida pelo modelo proverá uma folga confortável adicional em passagens estreitas.
 3. **Mínimos Locais em Mapas com Salas Fechadas:**
    * Conforme demonstrado na análise teórica, em distâncias maiores que 8 a 10 metros com paredes côncavas, a meta deve ser alimentada via *waypoints* intermediários gerados pelo planejador global da disciplina (`phi_p3dx_planning`), garantindo que o robô contorne corredores sem ficar retido de frente para paredes.

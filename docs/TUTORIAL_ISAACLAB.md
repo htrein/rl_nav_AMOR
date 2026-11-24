@@ -39,9 +39,9 @@ O sistema é dividido em camadas:
 
 ## 2. Decisões de Engenharia e Pesquisa
 
-### Seleção da Plataforma: Clearpath Husky A200
-* **Estabilidade de Contato**: Plataformas diferenciais com rodízio esférico (caster) podem apresentar inconsistências de atrito sob acelerações elevadas em GPU. O Husky A200 possui tração nas quatro rodas (*skid-steer*), proporcionando contato firme com o solo e dinâmica previsível.
-* **Especificações do Fabricante**: Raio de roda $R = 0.165\text{ m}$ e bitola $L = 0.54\text{ m}$, com atuadores independentes para as rodas dianteiras e traseiras.
+### Seleção da Plataforma: Clearpath Jackal
+* **Estabilidade de Contato**: Plataformas diferenciais com rodízio esférico (caster) podem apresentar inconsistências de atrito sob acelerações elevadas em GPU. O Jackal possui tração nas quatro rodas (*skid-steer*), proporcionando contato firme com o solo e dinâmica previsível.
+* **Especificações do Fabricante**: Raio de roda $R = 0.098\text{ m}$ e bitola $L = 0.3755\text{ m}$, com atuadores independentes para as rodas dianteiras e traseiras.
 
 ### Relação com a Literatura da ETH Zurich (RSL / Nav-Suite)
 
@@ -70,8 +70,8 @@ A conversão do modelo do robô deve atender aos requisitos do cloner do Isaac L
 1. **Conversão com `convert_urdf.py`**:
    ```bash
    uv run python ~/IsaacLab/scripts/tools/convert_urdf.py \
-       ext/husky/husky.urdf \
-       ext/husky/husky_asset/husky/husky.usda \
+       ext/jackal/jackal.urdf \
+       ext/jackal/jackal_asset/jackal/jackal.usda \
        --merge_joints \
        --make_instanceable=False
    ```
@@ -137,13 +137,13 @@ cd ~/Desktop/rl/rl_nav
 
 ### Treinamento da Política (RSL-RL PPO Mono-objetivo)
 ```bash
-uv run isaaclab train --task RLNav-Husky-v0 --num_envs 128
+uv run isaaclab train --task RLNav-Jackal-v0 --num_envs 128
 ```
 
 ### Treinamento da Política Multiobjetivo (MOPPO / AMOR-Nav)
 Treinamento nativo com o solucionador MOPPO integrado ao `rsl_rl`:
 ```bash
-uv run isaaclab train --task RLNav-Husky-MOPPO-v0 --num_envs 128
+uv run isaaclab train --task RLNav-Jackal-MOPPO-v0 --num_envs 128
 ```
 
 ### Treinamento no Benchmark BARN (Clearpath Jackal - APPLR Oficial)
@@ -159,7 +159,7 @@ uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 128
 
 ### Visualização da Política Treinada (Interface Kit)
 ```bash
-uv run isaaclab play --task RLNav-Husky-MOPPO-v0 --num_envs 2 --viz kit
+uv run isaaclab play --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 2 --viz kit
 ```
 
 ### Monitoramento de Métricas em Tempo Real
@@ -180,7 +180,7 @@ Abra no navegador em `http://localhost:6006`.
   * `Episode_Reward/progress`: Avanço linear na direção do objetivo local do costmap/planejador (APPLR).
   * `Episode_Reward/target_reached` e `Episode_Reward/collision_penalty`: Desfechos de tarefa e colisão compartilhados pelos três objetivos.
   * `Episode_Reward/alive`: Desativado no BARN; sobrevivência passiva não é recompensada.
-  * `speed_near_obstacle_penalty`: Permanece apenas nos ambientes base Husky/Jackal, não no BARN.
+  * `speed_near_obstacle_penalty`: Permanece apenas nos ambientes base Jackal, não no BARN.
 * **Terminações**:
   * `Episode_Termination/collision`: Taxa de colisão episódica.
   * `Episode_Termination/target_reached`: Taxa de chegada com sucesso ao alvo.
@@ -259,16 +259,16 @@ O Isaac Lab executa sob Python 3.12, enquanto a compilação padrão do ROS 2 Hu
 
 ### Arquitetura de Relay IPC
 Para contornar essa incompatibilidade:
-1. **Simulação e Inferência (`play_ros2.py`)**: Executada em Python 3.12 com suporte CUDA.
-2. **Relay ROS 2 (`ros2_relay.py`)**: Executado em subprocesso utilizando `/usr/bin/python3` (Python 3.10 nativo do sistema), acessando os nós e mensagens do ROS 2 Humble sem conflito binário.
+1. **Simulação e Inferência (`play_barn.py`)**: Executada em Python 3.12 com suporte CUDA.
+2. **Relay ROS 2 (`barn_ros2_relay.py`)**: Executado em subprocesso utilizando `/usr/bin/python3` (Python 3.10 nativo do sistema), acessando os nós e mensagens do ROS 2 Humble sem conflito binário.
 3. **Comunicação por Socket UDP Local (`127.0.0.1:9876`)**: Troca de dados com latência inferior a 0.05 ms.
 
 ### Sincronização de Relógio e RViz 2
 O relay utiliza o relógio ROS nativo (`node.get_clock().now()`) nas mensagens de odometria, laser e transformações de coordenadas, prevenindo o descarte de pacotes pelo `MessageFilter` do RViz.
 
-O arquivo de configuração `scripts/tools/husky_view.rviz` fornece:
+A visualização fornece:
 * Referencial fixo configurado para `odom`.
-* Marcador 3D do chassi Husky com indicador frontal amarelo.
+* Marcador 3D do chassi Jackal com indicador frontal amarelo.
 * Varredura do LaserScan 360° em verde.
 * Vetor de odometria e histórico de trajetória (`Path`).
 * Árvore de transformações TF (`odom` $\rightarrow$ `base_link`).
@@ -283,7 +283,7 @@ A política treinada com o algoritmo MOPPO atua como um **Planejador Local / Con
 | **2. Planejamento Global** | Traça o caminho contínuo (macro-rota) através de salas e corredores | NavFn ($A^*$), Smac Planner, Dijkstra | **Mantido intacto** (essencial para evitar mínimos locais e armadilhas em labirintos distantes) |
 | **3. Representação Local** | Transforma feixes sensoriais em grade de custos discretizada | *Local Costmap* (inflação de obstáculos 2D) | **Substitui Parcialmente** (a rede consome tensores diretos de LiDAR 360° em tempo real) |
 | **4. Planejamento Local / Controle** | Recebe sub-metas locais, lê sensores e emite comandos de velocidade ($25\text{ Hz}$) | **DWB (Dynamic Window Approach), TEB Local Planner, MPPI** | **SUBSTITUI TOTALMENTE** |
-| **5. Atuadores e Hardware** | Converte `cmd_vel` em correntes de tração nas 4 rodas | Driver Clearpath Husky (micro-ROS / CAN bus) | **Mantido intacto** |
+| **5. Atuadores e Hardware** | Converte `cmd_vel` em correntes de tração nas 4 rodas | Driver Clearpath Jackal (micro-ROS / CAN bus) | **Mantido intacto** |
 
 #### Fluxo de Integração com o Nav2
 
@@ -307,16 +307,16 @@ A política treinada com o algoritmo MOPPO atua como um **Planejador Local / Con
 │   • Vetor de preferência de Pareto w = [w_vel, w_seg, w_suav]          │
 │                                                                        │
 │  Saída em tempo real (25 Hz):                                          │
-│   • /husky/cmd_vel (velocidade linear e angular)                       │
+│   • /jackal/cmd_vel (velocidade linear e angular)                      │
 └────────────────────────────────────────────────────────────────────────┘
                  │
                  ▼
-      [ Motores do Husky A200 ]
+      [ Motores do Jackal ]
 ```
 
 #### Vantagem Competitiva sobre os Controladores Clássicos (DWB/TEB)
 * **Parâmetros Estáticos vs. Modulação Dinâmica:** Controladores convencionais (DWB/TEB) dependem de dezenas de parâmetros estáticos em arquivos `.yaml` (`max_vel_x`, `inflation_radius`, `path_distance_bias`). Alterar o perfil do robô de veloz para conservador exige parar a missão e recarregar nós.
-* **Comutação Online via Tópico:** Na formulação MOPPO, o operador ou um módulo de inteligência de missão pode alterar instantaneamente o comportamento do robô publicando um novo vetor no tópico `/husky/preference` ($w \in \Delta^3$) sem interromper a navegação contínua.
+* **Comutação Online via Tópico:** Na formulação MOPPO, o operador ou um módulo de inteligência de missão pode alterar instantaneamente o comportamento do robô publicando um novo vetor no tópico `/jackal/preference` ($w \in \Delta^3$) sem interromper a navegação contínua.
 
 ---
 
@@ -325,10 +325,10 @@ A política treinada com o algoritmo MOPPO atua como um **Planejador Local / Con
 | Sintoma / Erro | Causa Provável | Solução |
 | :--- | :--- | :--- |
 | **Encerramento imediato com código 139 (`std::regex_error`)** | Importação de `pxr` anterior à criação do `SimulationApp`. | Utilizar `from __future__ import annotations` e `TYPE_CHECKING` para tipagens em scripts de MDP. |
-| **Instabilidade de contato e giro em falso** | Atrito instável em rodízio tipo caster com penalidade insuficiente de rotação. | Utilizar chassi de quatro rodas (Husky) com penalidade de velocidade angular $\omega_z^2$. |
+| **Instabilidade de contato e giro em falso** | Atrito instável em rodízio tipo caster com penalidade insuficiente de rotação. | Utilizar chassi de quatro rodas (Jackal) com penalidade de velocidade angular $\omega_z^2$. |
 | **`RuntimeError: Expected 1 prims at Robot, found 0`** | Modelo convertido com `--make_instanceable=True`. | Reconverter o URDF utilizando `--make_instanceable=False` e prim raiz `<robot name="Robot">`. |
-| **`Assertion PyUnicode_IS_READY(name_attr) failed`** | Incompatibilidade de ABI ao carregar `rclpy` (Python 3.10) sob Python 3.12. | Utilizar o relay nativo (`scripts/tools/ros2_relay.py`) disparado via `/usr/bin/python3`. |
-| **RViz sem exibição de tópicos ou com erro de frame** | Referencial padrão `map` inexistente e ausência de displays configurados. | Abrir o visualizador com `rviz2 -d scripts/tools/husky_view.rviz`. |
+| **`Assertion PyUnicode_IS_READY(name_attr) failed`** | Incompatibilidade de ABI ao carregar `rclpy` (Python 3.10) sob Python 3.12. | Utilizar o relay nativo (`scripts/tools/barn_ros2_relay.py`) disparado via `/usr/bin/python3`. |
+| **RViz sem exibição de tópicos ou com erro de frame** | Referencial padrão `map` inexistente e ausência de displays configurados. | Abrir o visualizador com RViz 2 e configurar o referencial fixo para `odom`. |
 | **`unrecognized arguments: --headless`** | Argumento repassado indevidamente via linha de comando para scripts que utilizam Hydra. | Definir a variável de ambiente `HEADLESS=1` antes do comando. |
 
 ---
@@ -350,10 +350,10 @@ sample_preference = EventTerm(
 )
 ```
 * `"dirichlet"`: Amostragem contínua uniforme estocástica tradicional $\mathbf{w} \sim \text{Dir}(\mathbf{1})$.
-* `"corner_weights"`: Amostragem sobre os vértices puros e pontos médios de aresta ($\mathcal{W}_{\text{corner}}$), onde a perda máxima de utilidade é formalmente delimitada (Teorema 1 de Roijers / Alegre et al., 2026).
+* `"corner_weights"`: Amostragem uniforme sobre um conjunto fixo de 7 pontos do simplex (3 vértices, 3 pontos médios de aresta e o baricentro). Apesar do nome, **não** são os *corner weights* de Alegre et al. (JAAMAS 2026, Definição 1), que são vértices de um poliedro calculado a partir dos vetores de valor das políticas já aprendidas; não há GPI-LS implementado. É contribuição própria (amostragem discreta do simplex).
 * `"extreme_weights"`: Amostragem estritamente nos regimes canônicos $e_1, e_2, e_3$ (Progresso puro, Folga pura, Suavidade pura).
 
-### 10.2 Incerteza Epistêmica no MOPPO (uGPI com Lower Confidence Bound)
+### 10.2 Penalidade Pessimista de Vantagem (inspirada em uGPI)
 Configurável no runner do algoritmo (`moppo_cfg.py`):
 ```python
 self.algorithm.use_ugpi_lcb = True          # Ativa penalização conservadora unilateral
@@ -362,7 +362,7 @@ self.algorithm.ugpi_lcb_type = "t_test"      # "t_test" (distribuição Student-
 self.algorithm.ugpi_ensemble_size = 4        # Tamanho efetivo do ensemble E
 self.algorithm.ugpi_lambda = 1.0             # Coeficiente se ugpi_lcb_type="std"
 ```
-Quando ativo, as vantagens são penalizadas pela incerteza amostral antes da projeção por $\mathbf{w}$, reduzindo a margem teórica de perda pela metade ($\frac{1}{1-\gamma}\epsilon(\delta)$ em vez de $\frac{2}{1-\gamma}\epsilon$) e prevenindo *chattering* por superestimação.
+Quando ativo, as vantagens vetoriais recebem um desconto `mean - fator * std` antes da projeção por $\mathbf{w}$, onde `std` é o desvio padrão das vantagens **entre os ambientes do batch**. A fórmula vem da Eq. 12 de Alegre et al. (JAAMAS 2026), mas o uso é diferente: no paper o LCB é calculado sobre um ensemble de $E$ estimadores $Q$ independentes e aplicado na seleção de ação do GPI. Aqui não há ensemble (`ugpi_ensemble_size` só entra no valor crítico $t$) nem conjunto de políticas, portanto a garantia do Teorema 6 ($\frac{1}{1-\gamma}\epsilon(\delta)$) **não se aplica**. É uma heurística própria, sem efeito medido por ablação até o momento.
 
 ### 10.3 Avaliação com Métricas Formais de MORL
 Os scripts de varredura e plot de Pareto incorporam a flag `--compute_morl_metrics`:
@@ -406,7 +406,7 @@ uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --check
 * **50 Mundos de Teste Confinados (250..299)**:
   * Sem antecipação de gargalo: **22.0% de sucesso**, tempo APPLR **57.69s**.
   * Com antecipação de gargalos (Opção C): **26.0% de sucesso**, tempo APPLR **55.47s**.
-  * **Com Treinamento Estendido (Caminho B)**: **30.0% de sucesso**, tempo penalizado APPLR **51.86s**, superando todos os baselines clássicos (DWA 22.0% / 61.4s, EBand 24.0% / 60.1s e TEB 28.0% / 58.2s).
+  * **Com Treinamento Estendido (Caminho B)**: **30.0% de sucesso**, tempo penalizado APPLR **51.86s**. Para referência, Xu et al. (ICRA 2021, Tabela I) reportam tempo médio de travessia de 23,69 s (APPLR) e 26,70 s (DWA padrão) em outra divisão aleatória de 50 mundos de teste, sem taxa de sucesso.
 * **Mundo Desafiador 200 (10 episódios de teste)**: **70.0% a 90.0% de sucesso**, tempo APPLR de **17.92s a 25.56s**, tempo médio de conclusão de **5.80s**.
 * **Consistência Dinâmica**: Derrapagem lateral $|v_y|$ contida em $\le 0.045\text{ m/s}$ e desaceleração controlada sob $a_{\max} = 2.5\text{ m/s}^2$ sem travamento de rodas.
 

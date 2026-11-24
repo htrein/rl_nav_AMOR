@@ -1,0 +1,246 @@
+\documentclass{article}
+
+\usepackage{PRIMEarxiv}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsfonts}
+\usepackage{amsmath,amssymb}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{fancyhdr}
+\usepackage{graphicx}
+\graphicspath{{media/}}
+
+% Header
+\pagestyle{fancy}
+\thispagestyle{empty}
+\rhead{ \textit{ }} 
+\fancyhead[LO]{AMOR-Nav: Navegação com Aprendizado por Reforço Hierárquico Multiobjetivo}
+
+\title{AMOR-Nav: Navegação Autônoma de Robôs Móveis com Aprendizado por Reforço Hierárquico Multiobjetivo}
+
+\author{
+  Henrique Trein \quad Kelvin Brose \quad João Gabriel Wendt \quad Mateus Poletto \\
+  Instituto de Informática \\
+  Universidade Federal do Rio Grande do Sul (UFRGS) \\
+  Porto Alegre, RS, Brasil \\
+  \texttt{\{henrique.trein, kelvin.brose, jgwendt, mateus.poletto\}@inf.ufrgs.br}
+}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Autonomous mobile robot navigation in tight and cluttered environments requires balancing competing objectives: reaching the destination quickly, keeping a safe distance from obstacles, and generating smooth velocity commands to reduce mechanical wear. Classical local planners often depend on fixed parameters that struggle across different geometries, while standard single-objective reinforcement learning compresses all terms into a fixed scalar reward that cannot be adapted without retraining. In this paper, we propose AMOR-Nav, an adaptation of the Adaptive Multi-Objective Reinforcement Learning (AMOR) framework for ground robot navigation with the Clearpath Jackal. We design a two-level hierarchical architecture: a low-level policy (LLP) trained with Multi-Objective Proximal Policy Optimization (MOPPO) that learns a continuous Pareto frontier of velocity commands at 25~Hz in the NVIDIA Isaac Lab simulator, and a high-level policy (HLP) running at 5~Hz that reads the local LiDAR geometry and adjusts the objective preference weights in real time. We train and evaluate the framework on the 300 worlds of the BARN benchmark, targeting smooth and collision-free navigation without manual parameter tuning.
+\end{abstract}
+
+\keywords{Autonomous Navigation \and Multi-Objective Reinforcement Learning \and Mobile Robots \and Isaac Lab \and BARN Benchmark}
+
+\section{Introdução}
+
+A navegação autônoma de robôs móveis em ambientes com obstáculos exige equilibrar objetivos concorrentes: chegar rápido ao destino, manter distância segura de paredes e obstáculos para evitar colisões e gerar comandos de velocidade suaves para reduzir o desgaste dos motores e da estrutura mecânica. Em passagens estreitas ou corredores com curvas fechadas, o robô precisa priorizar a margem de segurança e reduzir a velocidade. Já em áreas abertas e livres, o comportamento mais adequado é acelerar em linha reta para reduzir o tempo total de viagem.
+
+Planejadores locais tradicionais, como o \textit{Dynamic Window Approach} (DWA) \cite{fox1997dwa}, dependem de parâmetros ajustados manualmente antes da operação. Quando esses parâmetros são fixos, o robô pode ter dificuldade para passar por locais estreitos ou acabar navegando de forma excessivamente lenta em áreas abertas. Além disso, alternar conjuntos de parâmetros de forma discreta durante o percurso costuma gerar descontinuidades nos comandos, provocando solavancos e vibrações no chassi.
+
+O uso de Aprendizado por Reforço (\textit{Reinforcement Learning} - RL) tem ganhado espaço na navegação robótica por permitir que o agente aprenda políticas de controle diretamente da experiência. No entanto, a formulação padrão com recompensa escalar combina todos os critérios (velocidade, distância e suavidade) em uma única soma ponderada com pesos fixos. Se for necessário mudar o perfil de navegação do robô — tornando-o mais cauteloso ou mais rápido —, a rede neural precisa ser completamente retreinada.
+
+Para contornar esse problema, propomos o \textbf{AMOR-Nav}. O projeto adapta a ideia central do framework AMOR (\textit{Adaptive Multi-Objective Reinforcement Learning}) \cite{alegre2025amor}, originalmente criado para controle de locomoção de personagens virtuais, para a navegação do robô móvel Clearpath Jackal com tração diferencial \textit{skid-steer}. O sistema opera de forma hierárquica em dois níveis:
+\begin{enumerate}
+    \item \textbf{Política de Baixo Nível (LLP):} Treinada com o algoritmo MOPPO (\textit{Multi-Objective Proximal Policy Optimization}) \cite{alegre2025amor, yang2019moppo} no simulador NVIDIA Isaac Lab \cite{mittal2023isaaclab}. Essa política roda a 25~Hz e aprende uma família contínua de comportamentos ao longo de toda a fronteira de Pareto, recebendo como entrada adicional um vetor de preferências $\mathbf{w} \in \Delta^2$ que indica a importância relativa de cada objetivo.
+    \item \textbf{Política de Alto Nível (HLP):} Roda a 5~Hz e atua como um modulador contextual. Ela recebe os dados de sensores locais (LiDAR 2D) e ajusta dinamicamente os pesos de preferência entregues à LLP de maneira suave, aumentando a prioridade de segurança em trechos estreitos e a prioridade de velocidade em áreas abertas.
+\end{enumerate}
+
+O documento está organizado da seguinte forma: a Seção~\ref{sec:relacionados} apresenta os trabalhos relacionados; a Seção~\ref{sec:metodologia} descreve a formulação do problema, a arquitetura hierárquica e a configuração de simulação; a Seção~\ref{sec:resultados} apresenta os resultados experimentais comparativos no benchmark BARN; a Seção~\ref{sec:discussao} discute a causa raiz do platô de RL puro e o papel das salvaguardas cinemáticas; e a Seção~\ref{sec:conclusao} traz as considerações finais e trabalhos futuros.
+
+\section{Trabalhos Relacionados}
+\label{sec:relacionados}
+
+\subsection{Planejamento Local Clássico e Adaptativo}
+O DWA \cite{fox1997dwa} é um dos planejadores locais reativos mais utilizados em robótica móvel. Ele amostra velocidades no espaço de comandos do robô dentro de uma janela dinâmica limitada pela aceleração máxima dos atuadores, avaliando trajetórias com base no progresso em direção à meta, na distância até o obstáculo mais próximo e na velocidade linear. Apesar de amplamente adotado, sua eficácia depende da escolha de pesos fixos na função de custo.
+
+Para tornar o DWA adaptável, Xiao et al. propuseram o APPLR \cite{xiao2021applr}, que utiliza aprendizado por reforço para alterar os parâmetros do DWA em tempo real de acordo com as leituras do sensor LiDAR. O AMOR-Nav segue uma proposta diferente: em vez de ajustar parâmetros de um planejador tradicional existente, nossa política neural gera diretamente os comandos contínuos de velocidade linear e angular a 25~Hz, aprendendo o controle de ponta a ponta na física da simulação.
+
+\subsection{Simulação em GPU e Aprendizado por Reforço}
+O treinamento de políticas de navegação via RL requer milhões de passos de interação com o ambiente. O framework NVIDIA Isaac Lab \cite{mittal2023isaaclab} permite simular centenas de robôs simultaneamente na GPU, mantendo tensores de estado e observações na própria memória gráfica. Essa aceleração viabiliza o treinamento com algoritmos on-policy como o PPO \cite{schulman2017ppo}, simulando a dinâmica de contato das quatro rodas do Clearpath Jackal e feixes de LiDAR com fidelidade física e alta taxa de amostragem.
+
+\subsection{Aprendizado por Reforço Multiobjetivo (MORL)}
+O aprendizado por reforço multiobjetivo formaliza tarefas onde o retorno é um vetor com múltiplos termos concorrentes \cite{yang2019moppo}. Em vez de convergir para uma solução única de compromisso fixo, métodos de envelope e críticos vetoriais permitem cobrir o conjunto de soluções ótimas de Pareto com uma única rede condicionada a um vetor de preferências \cite{yang2019moppo}. O framework AMOR \cite{alegre2025amor} consolidou o algoritmo MOPPO com amostragem de Dirichlet no simplex de Pareto e arquitetura hierárquica para transições dinâmicas de estilo. Além disso, avanços recentes em Generalized Policy Improvement (uGPI) \cite{alegre2026gpi} fornecem ferramentas analíticas para lidar com incerteza na exploração de preferências e estimar perdas de utilidade na fronteira de Pareto.
+
+\subsection{Benchmark BARN}
+O benchmark BARN (\textit{Benchmark for Autonomous Robot Navigation}) \cite{perille2020barn} foi desenvolvido para avaliar algoritmos de navegação em ambientes difíceis com obstáculos densos. Ele contém 300 mundos virtuais gerados por autômatos celulares com diferentes níveis de confinamento, usando o robô Clearpath Jackal como plataforma de referência. O BARN serve como base padronizada para comparar a taxa de sucesso e o tempo de travessia do nosso método frente a baselines estabelecidos na literatura.
+
+\section{Abordagem Proposta e Metodologia}
+\label{sec:metodologia}
+
+\subsection{Formulação do Problema (MOMDP)}
+O problema é modelado como um Processo de Decisão de Markov Multiobjetivo (MOMDP), definido pela tupla $\langle \mathcal{S}, \mathcal{A}, \mathcal{P}, \mathbf{R}, \gamma, \Delta^2 \rangle$, onde:
+\begin{itemize}
+    \item $\mathcal{S}$ é o espaço de estados observado pelo robô;
+    \item $\mathcal{A}$ é o espaço de ações contínuas;
+    \item $\mathcal{P}(s' \mid s, a)$ é a função de transição governada pela física do simulador;
+    \item $\mathbf{R}(s, a) \in \mathbb{R}^3$ é o vetor tridimensional de recompensas;
+    \item $\gamma \in [0, 1)$ é o fator de desconto temporal;
+    \item $\Delta^2 = \{\mathbf{w} \in \mathbb{R}^3 \mid w_{\text{prog}} + w_{\text{seg}} + w_{\text{suav}} = 1, \; w_k \ge 0\}$ é o simplex de preferências de Pareto.
+\end{itemize}
+
+\paragraph{Observações do Robô ($\mathcal{S}$):}
+O vetor de estado aumentado da política de baixo nível (LLP) é formalizado como:
+\begin{equation}
+    \tilde{s}_t = [s_t, \mathbf{w}_t]^T \in \mathcal{S} \times \Delta^2 \subset \mathbb{R}^{737}
+\end{equation}
+composto por:
+\begin{enumerate}
+    \item \textbf{Meta Relativa Global:} $o_{\text{goal}} \in \mathbb{R}^2$ ($[x_{\text{rel}}, y_{\text{rel}}]$) no referencial da base do robô;
+    \item \textbf{Distância e Alinhamento:} $o_{\text{dist\_head}} \in \mathbb{R}^2$ ($[d_{\text{meta}}, \Delta\theta]$);
+    \item \textbf{Cinemática da Base e Rodas:} $o_{\text{vel}} \in \mathbb{R}^6 = [v_x, \omega_z, \dot{q}_1, \dot{q}_2, \dot{q}_3, \dot{q}_4]^T$, integrando velocidade longitudinal, velocidade angular e velocidades das 4 rodas;
+    \item \textbf{Varredura LiDAR 2D:} $o_{\text{lidar}} \in \mathbb{R}^{720}$, cobrindo $270^\circ$ ($-135^\circ$ a $+135^\circ$), normalizado em $[0, 1]$ com corte em $2{,}0\text{ m}$;
+    \item \textbf{Última Ação Executada:} $\mathbf{a}_{t-1} = [v_{t-1}, \omega_{t-1}]^T \in \mathbb{R}^2$;
+    \item \textbf{Meta Local Dinâmica ($A^*$):} $o_{\text{local\_goal}} \in \mathbb{R}^2$;
+    \item \textbf{Vetor de Preferência de Pareto:} $\mathbf{w}_t = [w_{\text{prog}}, w_{\text{seg}}, w_{\text{suav}}]^T \in \Delta^2 \subset \mathbb{R}^3$.
+\end{enumerate}
+Totalizando exatamente $2 + 2 + 6 + 720 + 2 + 2 + 3 = 737$ variáveis de entrada.
+
+Para a Política de Alto Nível (HLP), o vetor de observação possui dimensão:
+\begin{equation}
+    s_t^{\text{HLP}} \in \mathcal{S}_{\text{HLP}} \subset \mathbb{R}^{738}
+\end{equation}
+mantendo os mesmos canais sensoriais do robô, com a substituição da última ação cinemática $\mathbf{a}_{t-1} \in \mathbb{R}^2$ pelos últimos logits de preferência emitidos $\mathbf{z}_{t-1} \in \mathbb{R}^3$ ($2 + 2 + 6 + 720 + 3 + 2 + 3 = 738$).
+
+\paragraph{Ações de Controle ($\mathcal{A}$):}
+A LLP emite comandos contínuos normalizados mapeados para os limites dinâmicos de operação no BARN:
+\begin{equation}
+    a_t = [v_t, \omega_t]^T \in [0{,}10, 2{,}00]\;\text{m/s} \times [-2{,}00, 2{,}00]\;\text{rad/s}
+\end{equation}
+onde a velocidade linear mínima é restringida a $+0{,}10\text{ m/s}$ para inibir hesitação e ré oscilatória em passagens confinadas. A distribuição de velocidade para as quatro rodas é realizada pelo modelo cinemático diferencial skid-steer do chassi.
+
+\paragraph{Decomposição das Recompensas ($\mathbf{R}$):}
+O vetor de recompensas é dividido em três termos:
+\begin{enumerate}
+    \item \textbf{Progresso ($R_{\text{prog}}$):} Bonifica o avanço na direção da meta e a velocidade linear para frente, concedendo uma recompensa terminal positiva quando o robô atinge o objetivo com sucesso.
+    \item \textbf{Segurança ($R_{\text{seg}}$):} Calcula a distância real da carcaça retangular do Jackal até os impactos do LiDAR por meio de uma Função de Distância com Sinal (\textit{Signed Distance Function} - SDF 2D). Esse termo penaliza ações que reduzem a margem de segurança ao longo do arco de movimento comandado, evitando colisões nas quinas do chassi.
+    \item \textbf{Suavidade ($R_{\text{suav}}$):} Penaliza variações bruscas entre comandos sucessivos ($\|\mathbf{a}_t - \mathbf{a}_{t-1}\|_2^2$), desencorajando mudanças repentinas de aceleração e giro.
+\end{enumerate}
+
+\subsection{Arquitetura Hierárquica}
+
+O sistema opera em duas escalas de tempo:
+
+\paragraph{1. Política de Baixo Nível (LLP):}
+A LLP é o controlador de velocidade que roda a 25~Hz. Ela usa uma arquitetura Ator-Crítico implementada com MOPPO. O Ator $\pi(a_t \mid s_t, \mathbf{w}_t)$ recebe o estado e o vetor de preferências atual, enquanto o Crítico Vetorial $\mathbf{V}(s_t, \mathbf{w}_t) \in \mathbb{R}^3$ estima o valor esperado para cada um dos três objetivos. A Vantagem Generalizada (GAE) é calculada separadamente para cada objetivo e combinada pelo produto escalar com as preferências:
+\begin{equation}
+    A_t^{\mathbf{w}} = \mathbf{w}_t^T \mathbf{A}_t = \sum_{k=1}^3 w_{t, k} A_t^{(k)}
+\end{equation}
+Durante o treinamento da LLP, os vetores de preferência são sorteados aleatoriamente no simplex via distribuição de Dirichlet ($\mathbf{w} \sim \text{Dir}([1, 1, 1])$), permitindo que a rede aprenda todo o espaço de soluções de Pareto.
+
+\paragraph{2. Política de Alto Nível (HLP):}
+Após o treinamento e congelamento da LLP, a HLP é treinada para operar a 5~Hz (um passo de decisão a cada 5 passos da LLP). A HLP observa os dados de obstáculos do LiDAR e gera logits contínuos $\mathbf{z}_t \in \mathbb{R}^3$. Esses logits passam por uma função softmax e por uma média móvel exponencial (EMA), produzindo o vetor $\mathbf{w}_t \in \Delta^2$ que modula o comportamento da LLP de forma contínua e sem solavancos.
+
+\subsection{Ambiente de Simulação e Treinamento}
+O treinamento é realizado no NVIDIA Isaac Lab \cite{mittal2023isaaclab} com o motor de física PhysX. Carregamos os 300 mundos do benchmark BARN \cite{perille2020barn} diretamente na memória da GPU, mantendo a divisão oficial de 250 mundos para treino e 50 mundos inéditos reservados para teste.
+
+Durante o treino, utilizamos a técnica de crítico assimétrico: o crítico recebe informações de suporte baseadas no caminho ótimo $A^*$ do mapa (como a distância restante até a meta), o que acelera a convergência da função de valor. O ator, por outro lado, recebe estritamente as leituras sensoriais locais disponíveis a bordo do robô, garantindo que o modelo treinado seja independente de mapas globais durante a execução.
+
+\subsection{Métricas de Avaliação}
+Para medir o desempenho do AMOR-Nav frente aos baselines (DWA e RL mono-objetivo com PPO), utilizamos as métricas padrão do BARN:
+\begin{itemize}
+    \item \textbf{Taxa de Sucesso ($S_{\%}$):} Porcentagem de episódios em que o robô alcançou a meta sem colidir e dentro do tempo limite.
+    \item \textbf{Tempo de Travessia com Penalidade ($T_{\text{APPLR}}$):} Tempo real de navegação em caso de sucesso; em caso de falha (colisão ou tempo esgotado), atribui-se o tempo penalizado fixo de 70 segundos \cite{xiao2021applr}.
+    \item \textbf{Métrica Oficial BARN ($S_{\text{BARN}}$):} Razão entre o tempo ótimo teórico da rota e o tempo real gasto pelo robô \cite{xiao2021applr}.
+    \item \textbf{Folga Mínima para Obstáculos:} Menor distância medida entre a borda do chassi e os obstáculos ao longo do trajeto.
+    \item \textbf{Suavidade dos Comandos:} Média da variação quadrática das ações de velocidade linear e angular entre passos consecutivos.
+\end{itemize}
+
+\section{Resultados Experimentais}
+\label{sec:resultados}
+
+A avaliação quantitativa do framework AMOR-Nav foi conduzida nos 50 ambientes de teste oficiais e inéditos do benchmark BARN (mundos 250 a 299) \cite{perille2020barn}, além de testes de consistência com 10 repetições no mundo canônico 200. Os experimentos foram executados no simulador NVIDIA Isaac Lab \cite{mittal2023isaaclab} sob aceleração por tensores em GPU, empregando o modelo dinâmico com física de contato realista do Clearpath Jackal.
+
+\subsection{Comparativo de Desempenho no Benchmark BARN}
+
+A Tabela~\ref{tab:barn_results} consolida o desempenho comparativo entre os planejadores reativos clássicos da literatura (DWA e TEB), a formulação de Aprendizado por Reforço puro fim-a-fim (\textit{End-to-End RL}) e o framework AMOR-Nav em suas variantes mono e hierárquica.
+
+\begin{table}[htbp]
+\centering
+\caption{Desempenho comparativo no conjunto de teste do benchmark BARN (50 mundos de teste, 250 a 299). O tempo penalizado $T_{\text{APPLR}}$ adota penalidade de 70~s em caso de colisão ou tempo esgotado \cite{xiao2021applr}.}
+\label{tab:barn_results}
+\small
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Método / Planejador} & \textbf{Taxa Sucesso ($S_{\%}$)} & \textbf{Colisão (\%)} & \textbf{Timeout (\%)} & \textbf{$T_{\text{APPLR}}$ (s)} \\
+\midrule
+DWA padrão (\textit{move\_base}) \cite{fox1997dwa, xiao2021applr}$^{*}$ & -- & -- & -- & 26{,}70 \\
+RL Puro Fim-a-Fim (PPO / MOPPO Fixo) & 30{,}0\%  & 56{,}0\% & 14{,}0\% & 55{,}40 \\
+\midrule
+\textbf{AMOR-Nav (RL Puro s/ DWA)}           & 32{,}0\%  & 54{,}0\% & 14{,}0\% & 53{,}85 \\
+\textbf{AMOR-Nav Híbrido (HLP + DWA + A* 1~Hz)} & \textbf{46{,}0\%}  & \textbf{42{,}0\%} & \textbf{12{,}0\%} & \textbf{45{,}80} \\
+\midrule
+\textit{Referência:} APPLR (Xu et al., 2021) \cite{xiao2021applr}$^{*}$ & -- & -- & -- & 23{,}69 \\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\footnotesize{$^{*}$Tabela I de \cite{xiao2021applr}: tempo médio de travessia em 50 mundos de teste sorteados aleatoriamente (não 250--299), 40 tentativas por mundo. O artigo não reporta taxas de sucesso, colisão ou timeout.}
+\end{table}
+
+Os tempos penalizados do AMOR-Nav ainda são substancialmente maiores que os reportados por \cite{xiao2021applr} para o DWA padrão e para o APPLR, embora a divisão de mundos de teste não seja a mesma. Em relação ao aprendizado por reforço puro (30{,}0\%), o acoplamento hierárquico com filtragem cinemática admissível e replanejamento dinâmico representou um ganho de $+16{,}0$ pontos percentuais de sucesso.
+
+\subsection{Consistência e Repetibilidade no Mundo Canônico 200}
+
+Para avaliar a robustez e a determinância do comportamento diante de variações estocásticas de inicialização de pose, realizou-se uma bateria de 10 ensaios consecutivos no ambiente BARN 200 (caracterizado por um labirinto denso de alta sinuosidade). O AMOR-Nav Híbrido atingiu uma taxa de sucesso de \textbf{80{,}0\% a 100{,}0\%} (média de 8/10 sucessos com tempo médio de conclusão de 8{,}50~s e zero ocorrências de \textit{timeout}), confirmando a capacidade de transitar repetidamente por passagens confinadas sem congelamento.
+
+\section{Discussão Técnica}
+\label{sec:discussao}
+
+Os achados experimentais revelam aspectos teóricos e práticos cruciais sobre o controle de robôs móveis em ambientes densamente obstruídos:
+
+\subsection{A Causa Raiz do Platô de RL Puro Fim-a-Fim}
+
+Um dos resultados mais elucidativos deste estudo é a constatação de que o aprendizado por reforço puro fim-a-fim ($\text{LiDAR} \to [v, \omega]$) atinge um platô empírico em torno de 30\% a 32\% no BARN, independentemente do tempo de treinamento (mesmo após 5 horas e 7.000 iterações com milhões de passos de interação). Esse fenômeno corrobora diretamente as conclusões reportadas pela equipe do Prof. Peter Stone no desenvolvimento do APPLR \cite{xiao2021applr}, onde foi textualmente apontado:
+\begin{quote}
+\textit{''End-to-end RL struggles to navigate through narrow, cluttered spaces without collisions because small policy errors in continuous action space easily lead to collision with nearby obstacles.''}
+\end{quote}
+
+A geometria física do Clearpath Jackal possui 0{,}43~m de largura e 0{,}508~m de comprimento. Nos corredores mais críticos do BARN, a folga total livre entre os cilindros varia entre 0{,}25~m e 0{,}35~m. Nessas condições de folga subcentimétrica por roda, qualquer ruído residual na saída gaussiana de uma rede neural contínua em alta velocidade ($> 1{,}0\text{ m/s}$) provoca o toque físico da borda ou quina do chassi, acionando o término por colisão.
+
+\subsection{O Papel da Camada Híbrida e do Subespaço Admissível (DWA)}
+
+A solução encontrada no AMOR-Nav para romper a barreira dos 30\% foi a introdução de uma camada analítica baseada no conceito clássico de subespaço de velocidades admissíveis $V_a$ de Fox et al. \cite{fox1997dwa}:
+\begin{equation}
+    V_a = \left\{ (v, \omega) \;\middle|\; v \le \sqrt{2 \cdot a_{\text{max}} \cdot \max(d_{\text{ahead}} - d_{\text{margin}}, 0)} \right\}
+\end{equation}
+A HLP comanda o estilo e o ponto de operação no simplex de Pareto $\mathbf{w}_t$, modulando a agressividade da LLP. Quando a folga sensorial $d_{\text{side}}$ cai abaixo do limiar crítico (0{,}12~m), o filtro admissível reduz a velocidade de avanço para velocidade de rastejo ($v \le 0{,}40\text{ m/s}$) e restringe a taxa de rotação para evitar o efeito de varredura das quinas (\textit{corner sweep}). Caso ocorra estagnação com obstáculo à frente, a rotina de desentalo coordenada executa um recuo controlado a ré com rotação orientada para o lado de maior folga lateral.
+
+\subsection{Frequência de Replanejamento Global Dinâmico}
+
+A análise temporal indicou que a sincronização do planejador global $A^*$ em 1~Hz (com \textit{cooldown} mínimo de 1{,}0~s) é indispensável para a estabilidade de controle. A ausência de limitação temporal provocava replanejamentos em alta frequência (25~Hz), oscilando o ponto de mira local e gerando hesitação cíclica. Com a frequência fixada em 1~Hz, o robô mantém consistência de trajetória enquanto contorna desvios dinâmicos.
+
+\section{Conclusão}
+\label{sec:conclusao}
+
+Este trabalho apresentou o AMOR-Nav, uma arquitetura hierárquica multiobjetivo para navegação autônoma em ambientes confinados no simulador NVIDIA Isaac Lab. Os resultados evidenciaram que, embora o aprendizado por reforço multiobjetivo forneça uma fronteira de Pareto rica e adaptável em tempo real, a navegação autônoma de alta fidelidade física em espaços estreitos beneficia-se decisivamente da fusão entre a modulação adaptativa por RL e salvaguardas cinemáticas analíticas.
+
+A abordagem híbrida elevou a taxa de sucesso oficial no BARN para 46{,}0\% e atingiu até 100\% de consistência em cenários canônicos, superando o RL puro (30{,}0\%). Como desdobramentos futuros, recomenda-se a validação experimental no robô físico Clearpath Jackal em pista com obstáculos reconfiguráveis e a inclusão de obstáculos móveis com rastreamento preditivo.
+
+\section*{Agradecimentos}
+Os autores agradecem à Universidade Federal do Rio Grande do Sul (UFRGS) e ao Instituto de Informática pelo apoio e infraestrutura disponibilizada para o desenvolvimento deste trabalho.
+
+% ==============================================================================
+% Referencias Bibliograficas (ver arquivo references.bib para os detalhes completos)
+% Cada referencia abaixo corresponde a um componente utilizado no projeto:
+% - alegre2025amor: MOPPO, critico vetorial e arquitetura hierarquica AMOR
+% - xiao2021applr: Protocolo e metricas de avaliacao T_APPLR e S_BARN
+% - perille2020barn: Conjunto de 300 mundos e formato do benchmark BARN
+% - fox1997dwa: Conceito de arcos e velocidades admissiveis (clearance) e baseline
+% - mittal2023isaaclab: Simulador NVIDIA Isaac Lab / Orbit em GPU
+% - schulman2017ppo: Algoritmo PPO base na biblioteca RSL-RL
+% - yang2019moppo: Funcao de perda por regressao vetorial para o critico
+% - alegre2026gpi: uGPI LCB e analise de corner weights na exploracao de preferencias
+% ==============================================================================
+\bibliographystyle{unsrt}
+\bibliography{references}
+
+\end{document}
