@@ -23,10 +23,8 @@ from __future__ import annotations
 #   Numerische Mathematik, 1959 (campo de distancia por propagacao de frente).
 # ==============================================================================
 
-import heapq
 import math
 
-import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -84,8 +82,10 @@ def distance_field(
     resolution_m: float,
     start_cells: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """Distancia ate o alvo por propagacao de frente em vizinhanca-8 (custo uniforme por passo).
+    """Distancia ate o alvo por propagacao de frente em vizinhanca-8 (Dijkstra em grade).
 
+    Passos ortogonais custam ``resolution_m`` e diagonais ``sqrt(2) * resolution_m``. Com custo
+    uniforme a metrica seria a de Chebyshev, cheia de empates que desviam a descida em diagonal.
     Celulas letais e celulas sem caminho ate o alvo ficam com +inf.
     """
     num_envs, height, width = lethal.shape
@@ -103,10 +103,20 @@ def distance_field(
     dist[env_idx, 0, goal_row, goal_col] = 0.0
     lethal = lethal.unsqueeze(1)
 
+    diagonal_cost = math.sqrt(2.0) * resolution_m
     max_iterations = 2 * (height + width)
     for iteration in range(1, max_iterations + 1):
-        neighbor_min = -F.max_pool2d(-dist, kernel_size=3, stride=1, padding=1)
-        updated = torch.minimum(dist, neighbor_min + resolution_m).masked_fill(lethal, math.inf)
+        padded = F.pad(dist, (1, 1, 1, 1), value=math.inf)
+        orthogonal = torch.minimum(
+            torch.minimum(padded[..., :-2, 1:-1], padded[..., 2:, 1:-1]),
+            torch.minimum(padded[..., 1:-1, :-2], padded[..., 1:-1, 2:]),
+        )
+        diagonal = torch.minimum(
+            torch.minimum(padded[..., :-2, :-2], padded[..., :-2, 2:]),
+            torch.minimum(padded[..., 2:, :-2], padded[..., 2:, 2:]),
+        )
+        neighbor_cost = torch.minimum(orthogonal + resolution_m, diagonal + diagonal_cost)
+        updated = torch.minimum(dist, neighbor_cost).masked_fill(lethal, math.inf)
         if iteration % _CONVERGENCE_CHECK_INTERVAL == 0 and torch.equal(updated, dist):
             break
         dist = updated
@@ -141,151 +151,3 @@ def descend(dist: torch.Tensor, start_cells: torch.Tensor, num_steps: int | torc
         next_cells = neighbors[torch.arange(num_envs, device=dist.device), best]
         cells = torch.where(mask.unsqueeze(1), next_cells, cells)
     return cells
-
-
-def plan_astar_2d(
-    cylinders_xy: np.ndarray,
-    start_xy: tuple[float, float] | np.ndarray,
-    goal_xy: tuple[float, float] | np.ndarray,
-    inflation_radius: float = 0.24,
-    resolution_m: float = 0.05,
-    min_inflation_radius: float = 0.215,
-    arena_x_bounds: tuple[float, float] = (-2.25, 2.25),
-    arena_y_bounds: tuple[float, float] = (-3.5, 6.5),
-    cylinder_radius: float = 0.075,
-) -> np.ndarray | None:
-    """Planejador global A* online em grade 2D com inflacao ajustavel (APPLR).
-
-    Infla os obstaculos do BARN pelo raio de inflacao especificado, fechando passagens
-    inferiores a largura do chassi do robo e contornando gargalos inviaveis.
-    """
-    planner = AStarPlanner2D(
-        resolution_m=resolution_m,
-        arena_x_bounds=arena_x_bounds,
-        arena_y_bounds=arena_y_bounds,
-        cylinder_radius=cylinder_radius,
-    )
-    return planner.plan(
-        cylinders_xy=cylinders_xy,
-        start_xy=start_xy,
-        goal_xy=goal_xy,
-        inflation_radius=inflation_radius,
-        min_inflation_radius=min_inflation_radius,
-    )
-
-
-class AStarPlanner2D:
-    """Gerenciador de planejamento A* com mapa de custos 2D inflado e suavizacao."""
-
-    def __init__(
-        self,
-        resolution_m: float = 0.05,
-        arena_x_bounds: tuple[float, float] = (-2.25, 2.25),
-        arena_y_bounds: tuple[float, float] = (-3.5, 6.5),
-        cylinder_radius: float = 0.075,
-    ):
-        self.res = resolution_m
-        self.x_min, self.x_max = arena_x_bounds
-        self.y_min, self.y_max = arena_y_bounds
-        self.cylinder_radius = cylinder_radius
-
-        self.nx = int(np.round((self.x_max - self.x_min) / self.res))
-        self.ny = int(np.round((self.y_max - self.y_min) / self.res))
-
-        self.xs = np.linspace(self.x_min + self.res / 2.0, self.x_max - self.res / 2.0, self.nx)
-        self.ys = np.linspace(self.y_min + self.res / 2.0, self.y_max - self.res / 2.0, self.ny)
-        self.X, self.Y = np.meshgrid(self.xs, self.ys, indexing="ij")
-        self.grid_pts = np.stack([self.X.ravel(), self.Y.ravel()], axis=1)
-
-        self._actions = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)]
-        self._costs = [1.0, 1.0, 1.0, 1.0, 1.41421356, 1.41421356, 1.41421356, 1.41421356]
-
-    def _build_lethal_mask(self, cylinders_xy: np.ndarray, inflation_radius: float) -> np.ndarray:
-        lethal = np.zeros((self.nx, self.ny), dtype=bool)
-        lethal[self.X < self.x_min + inflation_radius] = True
-        lethal[self.X > self.x_max - inflation_radius] = True
-
-        if len(cylinders_xy) > 0:
-            threshold = self.cylinder_radius + inflation_radius
-            for c in cylinders_xy:
-                d = np.linalg.norm(self.grid_pts - c, axis=1)
-                lethal.ravel()[d < threshold] = True
-        return lethal
-
-    def plan(
-        self,
-        cylinders_xy: np.ndarray,
-        start_xy: tuple[float, float] | np.ndarray,
-        goal_xy: tuple[float, float] | np.ndarray,
-        inflation_radius: float = 0.24,
-        min_inflation_radius: float = 0.215,
-    ) -> np.ndarray | None:
-        curr_r = inflation_radius
-        while curr_r >= min_inflation_radius - 1e-4:
-            path = self._search(cylinders_xy, start_xy, goal_xy, curr_r)
-            if path is not None:
-                return path
-            curr_r -= 0.01
-        return None
-
-    def _search(
-        self,
-        cylinders_xy: np.ndarray,
-        start_xy: tuple[float, float] | np.ndarray,
-        goal_xy: tuple[float, float] | np.ndarray,
-        inflation_radius: float,
-    ) -> np.ndarray | None:
-        lethal = self._build_lethal_mask(cylinders_xy, inflation_radius)
-
-        sx = int(np.clip(np.round((start_xy[0] - self.x_min) / self.res - 0.5), 0, self.nx - 1))
-        sy = int(np.clip(np.round((start_xy[1] - self.y_min) / self.res - 0.5), 0, self.ny - 1))
-        gx = int(np.clip(np.round((goal_xy[0] - self.x_min) / self.res - 0.5), 0, self.nx - 1))
-        gy = int(np.clip(np.round((goal_xy[1] - self.y_min) / self.res - 0.5), 0, self.ny - 1))
-
-        # Libera ponto de partida imediato caso o robo ja esteja dentro da margem
-        lethal[sx, sy] = False
-
-        open_set: list[tuple[float, tuple[int, int]]] = []
-        heapq.heappush(open_set, (0.0, (sx, sy)))
-        came_from: dict[tuple[int, int], tuple[int, int]] = {}
-        g_score: dict[tuple[int, int], float] = {(sx, sy): 0.0}
-
-        while open_set:
-            _, current = heapq.heappop(open_set)
-            if abs(current[0] - gx) <= 1 and abs(current[1] - gy) <= 1:
-                path = [current]
-                while current in came_from:
-                    current = came_from[current]
-                    path.append(current)
-                path.reverse()
-
-                raw_path = np.array([[self.xs[p[0]], self.ys[p[1]]] for p in path])
-                full_path = np.vstack([start_xy, raw_path, goal_xy])
-
-                # Subamostragem para eliminar redundancias discretas
-                sub_idx = np.arange(0, len(full_path), 3)
-                if sub_idx[-1] != len(full_path) - 1:
-                    sub_idx = np.append(sub_idx, len(full_path) - 1)
-                sub_path = full_path[sub_idx]
-
-                from rl_nav.tasks.nav.barn_loader import smooth_reference_path_elastic_band
-
-                return smooth_reference_path_elastic_band(sub_path, cylinders_xy)
-
-            for (dx, dy), step_cost in zip(self._actions, self._costs):
-                nx_c = current[0] + dx
-                ny_c = current[1] + dy
-                if 0 <= nx_c < self.nx and 0 <= ny_c < self.ny:
-                    if lethal[nx_c, ny_c]:
-                        continue
-                    tentative_g = g_score[current] + step_cost * self.res
-                    neighbor = (nx_c, ny_c)
-                    if tentative_g < g_score.get(neighbor, 1e9):
-                        came_from[neighbor] = current
-                        g_score[neighbor] = tentative_g
-                        h = np.hypot((nx_c - gx) * self.res, (ny_c - gy) * self.res)
-                        heapq.heappush(open_set, (tentative_g + h, neighbor))
-        return None
-
-
-

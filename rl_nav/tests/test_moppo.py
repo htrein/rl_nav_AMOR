@@ -370,25 +370,26 @@ def test_barn_navigation_metric_bonus_matches_scalar_formula():
     assert reward[1].item() == 0.0
 
 
-def test_reference_path_potential_shaping_rewards_progress():
-    from rl_nav.tasks.nav.mdp.rewards import reference_path_potential_shaping
+def test_reference_path_potential_increases_with_progress():
+    from rl_nav.tasks.nav.mdp.rewards import reference_path_potential
 
-    robot = _Robot(torch.tensor([[0.0, -3.5, 0.08]]), torch.tensor([[1.0, 0.0, 0.0, 0.0]]))
-    env = SimpleNamespace(
-        num_envs=1,
-        device="cpu",
-        step_dt=0.04,
-        barn_world_ids=torch.tensor([0]),
-        scene=_Scene(robot),
-    )
+    robot = _Robot(torch.tensor([[0.0, -3.5, 0.08]]), torch.tensor([[0.0, 0.0, 0.0, 1.0]]))
+    env = SimpleNamespace(num_envs=1, device="cpu", barn_world_ids=torch.tensor([0]), scene=_Scene(robot))
     env.scene.env_origins = torch.zeros(1, 3)
 
-    first = reference_path_potential_shaping(env)
-    assert torch.isclose(first, torch.tensor(0.0))
-
+    at_start = reference_path_potential(env)
     robot.data.root_pos_w.torch = torch.tensor([[0.0, -2.0, 0.08]])
-    second = reference_path_potential_shaping(env)
-    assert second.item() > 0.0
+    assert reference_path_potential(env).item() > at_start.item()
+
+
+def test_potential_shaping_is_zero_at_terminal_and_discounted():
+    from rl_nav.tasks.nav.mdp.rewards import potential_shaping
+
+    phi_start = torch.tensor([-5.0, -5.0])
+    phi_end = torch.tensor([-4.0, -4.0])
+    shaped = potential_shaping(phi_start, phi_end, torch.tensor([False, True]), gamma=0.99, scale=0.1)
+    assert torch.isclose(shaped[0], torch.tensor(0.1 * (0.99 * -4.0 + 5.0)))
+    assert torch.isclose(shaped[1], torch.tensor(0.1 * 5.0))
 
 
 def test_sample_preference_vector_sampling_modes():
@@ -459,4 +460,21 @@ def test_moppo_ugpi_lcb_computation():
     assert storage_ugpi.advantages.shape == storage_std.advantages.shape
 
 
+def test_barn_llp_samples_continuous_preferences():
+    """A LLP deve ver o simplex inteiro, pois a HLP emite w continuo (softmax + EMA)."""
+    from rl_nav.tasks.nav.config.jackal.barn_env_cfg import JackalBarnMOPPOEnvCfg
+    from rl_nav.tasks.nav.mdp.events import sample_preference_vector
+
+    params = JackalBarnMOPPOEnvCfg().events.sample_preference.params
+    env = SimpleNamespace(num_envs=512, device="cpu")
+    sample_preference_vector(env, None, **params)
+    w = env.preference_vector
+    assert torch.allclose(w.sum(dim=-1), torch.ones(512), atol=1e-5)
+    assert len(torch.unique(w[:, 0])) > 500
+
+
+def test_barn_moppo_normalizes_advantage_per_mini_batch():
+    from rl_nav.tasks.nav.config.jackal.agents.moppo_cfg import JackalBarnMOPPORunnerCfg
+
+    assert JackalBarnMOPPORunnerCfg().algorithm.normalize_advantage_per_mini_batch
 

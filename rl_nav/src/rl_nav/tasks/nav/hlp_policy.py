@@ -12,7 +12,6 @@ Referencias:
 - Xiao et al., "APPLR", IEEE RA-L / ICRA 2021.
 """
 
-import glob
 import math
 import os
 from collections.abc import Sequence
@@ -112,28 +111,15 @@ class LowLevelPolicy(nn.Module):
         self.eval()
 
     def _resolve_path(self, path: str) -> str:
-        if path.lower() == "latest":
-            pattern = os.path.abspath("logs/rsl_rl/jackal_barn_moppo/*/model_*.pt")
-            found = sorted(glob.glob(pattern), key=os.path.getmtime)
-            if found:
-                return found[-1]
-            raise FileNotFoundError("Nenhum checkpoint da LLP encontrado para 'latest'.")
-        if os.path.isabs(path) and os.path.exists(path):
-            return path
-        candidates = [
-            path,
-            os.path.join(os.getcwd(), path),
-            os.path.join(os.path.dirname(__file__), "../../../..", path),
-            os.path.abspath(path),
-        ]
-        for c in candidates:
-            if os.path.exists(c):
-                return os.path.abspath(c)
-        pattern = os.path.abspath("logs/rsl_rl/jackal_barn_moppo/*/model_*.pt")
-        found = sorted(glob.glob(pattern), key=os.path.getmtime)
-        if found:
-            return found[-1]
-        raise FileNotFoundError(f"Checkpoint da LLP nao encontrado: {path}")
+        if not path:
+            raise ValueError(
+                "Checkpoint da LLP nao informado: use env.llp_checkpoint_path=<arquivo.pt> no treino "
+                "ou --llp_checkpoint nos scripts de avaliacao."
+            )
+        resolved = os.path.abspath(path)
+        if not os.path.isfile(resolved):
+            raise FileNotFoundError(f"Checkpoint da LLP nao encontrado: {resolved}")
+        return resolved
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
         obs_norm = (obs - self.mean) / (self.std + 1e-8)

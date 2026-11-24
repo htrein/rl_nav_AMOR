@@ -64,6 +64,10 @@ from .env_cfg import (
 from .jackal_cfg import JACKAL_CFG
 
 
+WHEEL_FRICTION_RANGE = (0.5, 1.25)
+PAYLOAD_MASS_RANGE_KG = (0.0, 5.0)
+
+
 @configclass
 class BarnPhysicsCfg(NavPhysicsCfg):
     """Configuracao fisica MJWarp dimensionada para arenas BARN com ate 209 cilindros."""
@@ -239,6 +243,29 @@ class BarnEventCfg:
         },
     )
 
+    # Randomizacao de dominio (Tobin et al., IROS 2017): atrito das rodas na faixa usada pelo
+    # legged_gym (Rudin et al., CoRL 2022) e carga extra na base dentro do payload do Jackal.
+    wheel_friction = EventTerm(
+        func=mdp.randomize_rigid_body_material,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names=".*wheel.*"),
+            "static_friction_range": WHEEL_FRICTION_RANGE,
+            "dynamic_friction_range": WHEEL_FRICTION_RANGE,
+            "restitution_range": (0.0, 0.0),
+            "num_buckets": 64,
+        },
+    )
+    payload_mass = EventTerm(
+        func=mdp.randomize_rigid_body_mass,
+        mode="startup",
+        params={
+            "asset_cfg": SceneEntityCfg("robot", body_names="base_link"),
+            "mass_distribution_params": PAYLOAD_MASS_RANGE_KG,
+            "operation": "add",
+        },
+    )
+
 
 @configclass
 class BarnMOPPOEventCfg(BarnEventCfg):
@@ -247,7 +274,7 @@ class BarnMOPPOEventCfg(BarnEventCfg):
         mode="reset",
         params={
             "alpha": (1.0, 1.0, 1.0),
-            "sampling_mode": "corner_weights",
+            "sampling_mode": "dirichlet",
         },
     )
 
@@ -260,15 +287,7 @@ class BarnObservationsCfg(ObservationsCfg):
     class PolicyCfg(ObservationsCfg.PolicyCfg):
         lidar = ObsTerm(func=mdp.lidar_distances, params={"max_range": 2.0})
         last_action = ObsTerm(func=mdp.last_action)
-        local_goal = ObsTerm(
-            func=mdp.online_local_goal_in_robot_frame,
-            params={
-                "min_lookahead_steps": 2,
-                "max_lookahead_steps": 5,
-                "clearance_low_m": 0.10,
-                "clearance_high_m": 0.40,
-            },
-        )
+        local_goal = ObsTerm(func=mdp.online_local_goal_in_robot_frame)
 
     @configclass
     class CriticCfg(ObsGroup):
@@ -310,7 +329,7 @@ class BarnRewardsCfg(RewardsCfg):
     )
     collision_penalty = RewTerm(
         func=mdp.is_terminated_term,
-        params={"term_keys": ["collision", "impact", "root_height"]},
+        params={"term_keys": list(mdp.FAILURE_TERMS)},
         weight=-120.0,
     )
     speed_near_obstacle_penalty = RewTerm(
@@ -343,7 +362,7 @@ class BarnActionsCfg(ActionsCfg):
         wheel_right_joint_name=".*right_wheel.*",
         wheel_radius=0.098,
         wheel_base=0.3755,
-        min_linear_velocity=-0.20,
+        min_linear_velocity=0.0,
         max_linear_velocity=1.0,
         max_angular_velocity=1.5,
         max_linear_acceleration=1.5,

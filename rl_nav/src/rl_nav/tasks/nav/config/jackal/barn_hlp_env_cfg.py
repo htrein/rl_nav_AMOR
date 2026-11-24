@@ -13,10 +13,8 @@ from __future__ import annotations
 # - Alegre et al., "AMOR", ACM TOG / SIGGRAPH 2025.
 # ==============================================================================
 
-from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.utils import configclass
 
-import rl_nav.tasks.nav.mdp as mdp
 from rl_nav.tasks.nav.mdp.actions import DifferentialDriveVelocityActionCfg, HLPPreferenceActionCfg
 
 from .barn_env_cfg import (
@@ -42,18 +40,11 @@ class BarnHLPActionsCfg:
 
 @configclass
 class BarnHLPRewardsCfg:
-    """Recompensas de nivel macro da HLP fora do espaco de recompensas da LLP.
+    """Sem termos no RewardManager: a recompensa da HLP e montada por macro-passo em JackalBarnHLPEnv.
 
-    O shaping denso por potencial e o unico termo gerenciado pelo RewardManager. Os
-    desfechos terminais (metrica BARN no sucesso, -1 em colisao e -1 em timeout) sao
-    aplicados diretamente em JackalBarnHLPEnv, sem a multiplicacao por dt do manager.
+    Ela soma o shaping por potencial da distancia restante e os desfechos terminais
+    (metrica BARN no sucesso, -hlp_collision_penalty em falha e -hlp_timeout_penalty em timeout).
     """
-
-    reference_path_potential = RewTerm(
-        func=mdp.reference_path_potential_shaping,
-        params={"scale": 0.1, "gamma": 1.0},
-        weight=1.0,
-    )
 
 
 @configclass
@@ -66,7 +57,11 @@ class JackalBarnHLPEnvCfg(JackalBarnEnvCfg):
 
     diff_drive_cfg: DifferentialDriveVelocityActionCfg = BarnActionsCfg().diff_drive
 
-    llp_checkpoint_path: str = "/home/htrein/Desktop/rl/rl_nav/logs/rsl_rl/jackal_barn_moppo/2026-11-24_13-26-44/model_5998.pt"
+    llp_checkpoint_path: str = ""
+    """Checkpoint da LLP congelada; obrigatorio (env.llp_checkpoint_path=... no treino, --llp_checkpoint nos scripts)."""
     macro_decimation: int = 5
     hlp_collision_penalty: float = 2.0
     hlp_timeout_penalty: float = 2.0
+    potential_shaping_scale: float = 0.1
+    potential_shaping_gamma: float = 0.99
+    """Deve ser igual ao gamma do PPO da HLP (hlp_ppo_cfg) para o shaping preservar a politica otima."""

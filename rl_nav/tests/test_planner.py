@@ -16,18 +16,15 @@ from rl_nav.tasks.nav.mdp.clearance import (
     compute_lidar_clearance_to_footprint,
 )
 from rl_nav.tasks.nav.mdp.observations import (
-    local_path_horizon_in_robot_frame,
     online_local_goal_in_robot_frame,
     privileged_reference_path_critic_features,
 )
 from rl_nav.tasks.nav.planner import (
-    AStarPlanner2D,
     cell_to_xy,
     descend,
     distance_field,
     inflate,
     mark_hits,
-    plan_astar_2d,
     xy_to_cell,
 )
 
@@ -144,58 +141,69 @@ def test_footprint_clearance_sdf_jackal():
     assert torch.isclose(clearance_corner, torch.tensor([0.05]), atol=1e-4)
 
 
-def test_observations_online_local_goal_and_privileged_critic():
-    """Valida geracao de objetivo local online para ator e features privilegiadas para o critico."""
-    num_envs = 2
-
-    # Mock do ambiente
+def _make_lidar_env(hits_xy: torch.Tensor, world_ids: list[int]):
+    """Ambiente mock com robo em (0, -3.5) olhando para +x e alvo em (0, 6.5)."""
+    num_envs = hits_xy.shape[0]
     env = MagicMock()
     env.num_envs = num_envs
     env.device = "cpu"
-    env.scene.env_origins = torch.zeros((num_envs, 3), dtype=torch.float32)
 
     robot = MagicMock()
-    robot.data.root_pos_w.torch = torch.tensor([[0.0, -3.5, 0.08], [0.0, -3.5, 0.08]], dtype=torch.float32)
-    robot.data.root_quat_w.torch = torch.tensor([[1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]], dtype=torch.float32)
-
+    robot.data.root_pos_w.torch = torch.tensor([[0.0, -3.5, 0.08]] * num_envs)
+    robot.data.root_quat_w.torch = torch.tensor([[0.0, 0.0, 0.0, 1.0]] * num_envs)  # identidade (x, y, z, w)
     target = MagicMock()
-    target.data.root_pos_w.torch = torch.tensor([[0.0, 6.5, 0.2], [0.0, 6.5, 0.2]], dtype=torch.float32)
-
+    target.data.root_pos_w.torch = torch.tensor([[0.0, 6.5, 0.2]] * num_envs)
     sensor = MagicMock()
     sensor.cfg.max_distance = 4.0
-    sensor.data.pos_w.torch = torch.tensor([[0.0, -3.5, 0.4], [0.0, -3.5, 0.4]], dtype=torch.float32)
-    # Feixes que nao atingem obstaculos proximos (alcance maximo)
-    sensor.data.ray_hits_w.torch = torch.full((num_envs, 90, 3), 4.0, dtype=torch.float32)
+    sensor.data.pos_w.torch = torch.tensor([[0.0, -3.5, 0.4]] * num_envs)
+    sensor.data.ray_hits_w.torch = torch.cat([hits_xy, torch.full((*hits_xy.shape[:2], 1), 0.4)], dim=-1)
 
     env.scene = MagicMock()
     env.scene.__getitem__.side_effect = lambda k: {"robot": robot, "target": target}[k]
     env.scene.sensors = {"lidar": sensor}
-    env.scene.env_origins = torch.zeros((num_envs, 3), dtype=torch.float32)
-    env.barn_world_ids = torch.tensor([0, 1], dtype=torch.long)
+    env.scene.env_origins = torch.zeros((num_envs, 3))
+    env.barn_world_ids = torch.tensor(world_ids, dtype=torch.long)
+    env._barn_costmap_occupancy = None
+    env._barn_costmap_dist = None
+    env._barn_costmap_stale = None
+    env._barn_costmap_calls = 0
+    return env
 
 
-    # 1. Objetivo local online (ator)
-    local_goal = online_local_goal_in_robot_frame(env)
-    assert local_goal.shape == (num_envs, 2)
-    assert not torch.isnan(local_goal).any()
-    # Em mapa limpo, deve apontar para frente (y positivo no frame global = x ou y relativo dependendo do heading)
-    assert torch.norm(local_goal, dim=-1).min().item() > 0.5
+def test_local_goal_free_space_points_one_meter_toward_target():
+    """Sem obstaculos observados, o objetivo local fica a ~1 m na direcao do alvo (APPLR)."""
+    no_hits = torch.full((1, 90, 2), 100.0)
+    local_goal = online_local_goal_in_robot_frame(_make_lidar_env(no_hits, [0]))
+    # Robo olha para +x global; o alvo esta em +y global, logo a esquerda no frame do robo.
+    assert abs(local_goal[0, 0].item()) < 0.15
+    assert 0.9 <= local_goal[0, 1].item() <= 1.1
 
-    # 2. Features privilegiadas da rota de referencia (critico)
+
+def test_local_goal_ignores_unobserved_ground_truth_obstacles():
+    """O ator so ve o que o LiDAR observou: trocar o mundo BARN sem mudar os impactos nao muda o objetivo."""
+    no_hits = torch.full((1, 90, 2), 100.0)
+    goal_world_0 = online_local_goal_in_robot_frame(_make_lidar_env(no_hits, [0]))
+    goal_world_150 = online_local_goal_in_robot_frame(_make_lidar_env(no_hits, [150]))
+    assert torch.allclose(goal_world_0, goal_world_150)
+
+
+def test_local_goal_deviates_around_observed_wall():
+    """Uma parede observada bloqueando o caminho reto desvia o objetivo local lateralmente."""
+    wall_x = torch.linspace(-0.6, 0.6, 30)
+    wall = torch.stack([wall_x, torch.full_like(wall_x, -2.9)], dim=-1).unsqueeze(0)
+    free = online_local_goal_in_robot_frame(_make_lidar_env(torch.full((1, 30, 2), 100.0), [0]))
+    blocked = online_local_goal_in_robot_frame(_make_lidar_env(wall, [0]))
+    # No frame do robo, y e o avanco em direcao ao alvo e x e o desvio lateral.
+    assert abs(blocked[0, 0].item()) > abs(free[0, 0].item()) + 0.3
+
+
+def test_privileged_critic_features_use_reference_path():
+    """O critico assimetrico recebe distancia restante, tangente e desvio da rota de referencia."""
+    env = _make_lidar_env(torch.full((2, 90, 2), 100.0), [0, 1])
     critic_feat = privileged_reference_path_critic_features(env)
-    assert critic_feat.shape == (num_envs, 5)
+    assert critic_feat.shape == (2, 5)
     assert not torch.isnan(critic_feat).any()
-    # Distancia restante deve ser positiva
     assert bool(torch.all(critic_feat[:, 0] > 0.5))
-
-    # 3. Horizonte multi-waypoint egocentrico (3 waypoints = 6 dimensoes)
-    horizon_feat = local_path_horizon_in_robot_frame(env, horizon_steps=(2, 4, 6))
-    assert horizon_feat.shape == (num_envs, 6)
-    assert not torch.isnan(horizon_feat).any()
-    d1 = torch.norm(horizon_feat[:, 0:2], dim=-1)
-    d2 = torch.norm(horizon_feat[:, 2:4], dim=-1)
-    d3 = torch.norm(horizon_feat[:, 4:6], dim=-1)
-    assert bool(torch.all((d1 < d2) & (d2 < d3)))
 
 
 def test_local_goal_rewards():
@@ -247,96 +255,13 @@ def test_planner_descend_tensor_step_limits():
     assert waypoints[1, 0].item() == 5 + 10
 
 
-def test_bottleneck_anticipation_contracts_lookahead():
-    """Valida que um afunilamento a frente na rota contrai o lookahead antes de entrar no gargalo."""
-    num_envs = 2
-    env = MagicMock()
-    env.num_envs = num_envs
-    env.device = "cpu"
-    env.scene = MagicMock()
-    env.scene.env_origins = torch.zeros((num_envs, 3), dtype=torch.float32)
-
-    robot = MagicMock()
-    # Robo na entrada do labirinto (y = -2.5)
-    robot.data.root_pos_w.torch = torch.tensor([[0.0, -2.5, 0.08], [0.0, -2.5, 0.08]], dtype=torch.float32)
-    robot.data.root_quat_w.torch = torch.tensor([[1.0, 0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]], dtype=torch.float32)
-
-    # Sensor LiDAR sem obstaculos proximos (clearance amplo)
-    sensor = MagicMock()
-    sensor.cfg.max_distance = 4.0
-    sensor.data.pos_w.torch = torch.tensor([[0.0, -2.5, 0.4], [0.0, -2.5, 0.4]], dtype=torch.float32)
-    sensor.data.ray_hits_w.torch = torch.full((num_envs, 90, 3), 4.0, dtype=torch.float32)
-
-    env.scene.__getitem__.side_effect = lambda k: robot
-    env.scene.sensors = {"lidar": sensor}
-    env.barn_world_ids = torch.tensor([0, 1], dtype=torch.long)
-
-    # Sem antecipacao (ou clearance livre): lookahead maximo
-    goal_normal = online_local_goal_in_robot_frame(
-        env,
-        adaptive_lookahead=False,
-        lookahead_steps=5,
-    )
-
-    # Com antecipacao ativa e forçando clearance minimo estreito
-    # Para isolar o teste, chamamos com lookahead minimo = 2 e maximo = 5
-    goal_contracted = online_local_goal_in_robot_frame(
-        env,
-        adaptive_lookahead=True,
-        min_lookahead_steps=2,
-        max_lookahead_steps=5,
-        anticipate_bottlenecks=True,
-        robot_half_width_m=1.0,  # folga liquida vira 0 -> forca lookahead minimo
-    )
-
-    dist_normal = torch.norm(goal_normal, dim=-1)
-    dist_contracted = torch.norm(goal_contracted, dim=-1)
-
-    # Distancia do carrot point contraido deve ser significativamente menor que no lookahead normal
-    assert bool(torch.all(dist_contracted < dist_normal))
-
-
-def test_astar_planner_2d_inflated_clearance():
-    """Valida geracao de rota A* com inflacao garantindo folga minima superior a largura do robo."""
-    import numpy as np
-
-    # Dois cilindros com vao estreito de 0.35 m (impassivel para Jackal com largura 0.43 m)
-    # Cilindro A em (-0.25, 0.0), Cilindro B em (0.25, 0.0). Vao central = 0.50 - 2*0.075 = 0.35 m
-    cylinders = np.array([[-0.25, 0.0], [0.25, 0.0]], dtype=np.float32)
-
-    start = (0.0, -2.0)
-    goal = (0.0, 2.0)
-
-    # Com inflacao adequada (0.24 m), o A* nao deve passar pelo meio dos dois cilindros,
-    # devendo contornar por fora (|x| > 0.40)
-    path = plan_astar_2d(cylinders, start, goal, inflation_radius=0.24)
-    assert path is not None
-    assert len(path) >= 2
-
-    # Verifica que em y proximo de 0, a rota contorna por fora
-    mid_points = path[(path[:, 1] >= -0.3) & (path[:, 1] <= 0.3)]
-    if len(mid_points) > 0:
-        assert np.max(np.abs(mid_points[:, 0])) > 0.35
-
-    # Valida folga minima de todos os pontos aos cilindros
-    dists = np.min([np.min(np.linalg.norm(cylinders - pt, axis=1) - 0.075) for pt in path])
-    assert dists >= 0.20
-
-
-def test_astar_planner_dynamic_replan_from_arbitrary_pose():
-    """Valida replanejamento online dinamico a partir de pose intermediaria desviada."""
-    import numpy as np
-
-    cylinders = np.array([[0.0, 1.0]], dtype=np.float32)
-    robot_current_pose = (-0.8, 0.5)
-    goal = (0.0, 6.5)
-
-    planner = AStarPlanner2D()
-    replan_path = planner.plan(cylinders, robot_current_pose, goal, inflation_radius=0.24)
-    assert replan_path is not None
-    assert np.allclose(replan_path[0], robot_current_pose, atol=1e-2)
-    assert np.allclose(replan_path[-1], goal, atol=1e-2)
-
-
-
+def test_local_goal_follows_straight_line_until_first_replan_after_reset():
+    """Logo apos o reset, antes do replanejamento periodico, o objetivo local e a reta ate o alvo."""
+    wall_x = torch.linspace(-0.6, 0.6, 30)
+    wall = torch.stack([wall_x, torch.full_like(wall_x, -2.9)], dim=-1).unsqueeze(0)
+    env = _make_lidar_env(wall, [0])
+    env._barn_costmap_calls = 1
+    goal = online_local_goal_in_robot_frame(env)
+    assert abs(goal[0, 0].item()) < 1e-4
+    assert torch.isclose(goal[0, 1], torch.tensor(1.0), atol=1e-4)
 

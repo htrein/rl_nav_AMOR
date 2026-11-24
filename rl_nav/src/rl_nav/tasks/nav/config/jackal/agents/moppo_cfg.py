@@ -36,11 +36,10 @@ class JackalBarnMOPPORunnerCfg(JackalBarnPPORunnerCfg):
         self.algorithm.class_name = "rl_nav.algorithms.moppo:MOPPO"
         self.algorithm.entropy_coef = 0.001
         self.algorithm.objective_term_mapping = BARN_OBJECTIVE_TERM_MAPPING
+        # Como no AMOR (Alegre et al., SIGGRAPH 2025, Sec. 4): normaliza A . w por mini-batch.
+        self.algorithm.normalize_advantage_per_mini_batch = True
         # 1 / (1 - gamma) = 200 passos a 25 Hz (8 s), equilibrando horizonte e estabilidade do critico vetorial.
         self.algorithm.gamma = 0.995
-        # Parametros de incerteza epistemica uGPI (Alegre et al., JAAMAS 2026) calibrados
-        self.algorithm.use_ugpi_lcb = True
-        self.algorithm.ugpi_confidence = 0.85
-        self.algorithm.ugpi_lcb_type = "std"
-        self.algorithm.ugpi_lambda = 0.5
-        self.algorithm.ugpi_ensemble_size = 4
+        # A penalidade LCB nas vantagens nao reproduz o uGPI de Alegre et al. (JAAMAS 2026), que exige
+        # ensemble de estimadores Q e selecao de acao via GPI; fica desligada (ver ATRIBUICAO, Secao O).
+        self.algorithm.use_ugpi_lcb = False

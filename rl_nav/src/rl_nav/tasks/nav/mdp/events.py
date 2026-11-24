@@ -115,6 +115,8 @@ def reset_barn_world(
 
     if hasattr(env, "_barn_costmap_occupancy") and isinstance(env._barn_costmap_occupancy, torch.Tensor):
         env._barn_costmap_occupancy[resolved_env_ids] = False
+    if isinstance(getattr(env, "_barn_costmap_stale", None), torch.Tensor):
+        env._barn_costmap_stale[resolved_env_ids] = True
 
     # O cache do objetivo local e unico para todos os ambientes; invalidar forca o recalculo
     # no primeiro reward do novo episodio, antes de a proxima observacao ser computada.

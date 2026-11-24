@@ -318,41 +318,31 @@ def barn_navigation_metric_bonus(
     return torch.nan_to_num(metric, nan=0.0, posinf=0.0, neginf=0.0)
 
 
-def reference_path_potential_shaping(
-    env: ManagerBasedRLEnv,
-    scale: float = 0.1,
-    gamma: float = 1.0,
-) -> torch.Tensor:
-    """Shaping por potencial baseado na distancia restante no caminho A* do BARN.
+def reference_path_potential(env: ManagerBasedRLEnv) -> torch.Tensor:
+    """Potencial Phi(s) = -(distancia restante, em metros, ao longo da rota de referencia do BARN).
 
-    Usa ``Phi(s) = -d_restante(s)`` e retorna ``scale * (gamma * Phi(s_t) - Phi(s_{t-1}))``.
-    O shaping por potencial preserva a politica otima (Ng, Harada & Russell, ICML 1999) e
-    substitui a soma densa de recompensas da LLP no nivel macro da HLP.
-
-    Como o termo e somado a cada micro-passo de um macro-passo da HLP, ``gamma`` deve ser
-    1.0 para que a soma telescopie exatamente para ``scale * (Phi_fim - Phi_inicio)``. O
-    desconto de 0.99 do MDP da HLP e aplicado uma vez por macro-passo pelo PPO.
-
-    O RewardManager multiplica o termo por ``dt``; por isso a taxa e dividida por
-    ``env.step_dt`` para que a recompensa liquida seja exatamente a diferenca de potencial.
+    Usa a geometria do dataset, portanto so pode entrar na recompensa de treino, nunca na
+    observacao do ator.
     """
     from rl_nav.tasks.nav.mdp.observations import privileged_reference_path_critic_features
 
-    features = privileged_reference_path_critic_features(env)
-    potential = -10.0 * features[:, 0]
+    return -10.0 * privileged_reference_path_critic_features(env)[:, 0]
 
-    valid = getattr(env, "_hlp_potential_valid", None)
-    if not isinstance(valid, torch.Tensor) or valid.shape != (env.num_envs,):
-        valid = torch.zeros(env.num_envs, dtype=torch.bool, device=env.device)
-        env._hlp_potential_valid = valid
-    prev = getattr(env, "_hlp_prev_potential", None)
-    if not isinstance(prev, torch.Tensor) or prev.shape != potential.shape:
-        prev = potential.detach().clone()
 
-    shaping = torch.where(valid, scale * (gamma * potential - prev), torch.zeros_like(potential))
-    env._hlp_prev_potential = potential.detach().clone()
-    env._hlp_potential_valid[:] = True
-    return shaping / env.step_dt
+def potential_shaping(
+    phi_start: torch.Tensor,
+    phi_end: torch.Tensor,
+    episode_ended: torch.Tensor,
+    gamma: float,
+    scale: float,
+) -> torch.Tensor:
+    """Shaping por potencial F = scale * (gamma * Phi(s') - Phi(s)), com Phi(terminal) = 0.
+
+    Com o mesmo gamma do agente e potencial nulo no estado terminal, o shaping nao altera a
+    politica otima (Ng, Harada & Russell, ICML 1999, Teorema 1).
+    """
+    phi_next = torch.where(episode_ended, torch.zeros_like(phi_end), phi_end)
+    return scale * (gamma * phi_next - phi_start)
 
 
 

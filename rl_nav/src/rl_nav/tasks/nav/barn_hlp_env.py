@@ -12,7 +12,8 @@ import torch
 from isaaclab.envs import ManagerBasedRLEnv
 from rl_nav.tasks.nav.hlp_policy import LowLevelPolicy, assemble_llp_observation
 from rl_nav.tasks.nav.mdp.actions import DifferentialDriveVelocityAction
-from rl_nav.tasks.nav.mdp.rewards import barn_navigation_metric_bonus
+from rl_nav.tasks.nav.mdp.rewards import barn_navigation_metric_bonus, potential_shaping, reference_path_potential
+from rl_nav.tasks.nav.mdp.terminations import episode_outcome
 
 
 class JackalBarnHLPEnv(ManagerBasedRLEnv):
@@ -26,10 +27,13 @@ class JackalBarnHLPEnv(ManagerBasedRLEnv):
         self.hlp_timeout_penalty: float = getattr(cfg, "hlp_timeout_penalty", 1.0)
 
         self.diff_drive = DifferentialDriveVelocityAction(cfg.diff_drive_cfg, self)
+        v_min, v_max = cfg.diff_drive_cfg.min_linear_velocity, cfg.diff_drive_cfg.max_linear_velocity
+        self._stop_action = torch.tensor([2.0 * (0.0 - v_min) / (v_max - v_min) - 1.0, 0.0], device=self.device)
         self.llp_policy = LowLevelPolicy(cfg.llp_checkpoint_path).to(self.device)
         self.preference_action = self.action_manager.get_term("preference")
 
         self._elapsed_time_s = torch.zeros(self.num_envs, device=self.device)
+        self.last_episode_time_s = torch.zeros(self.num_envs, device=self.device)
         self._llp_obs_term_names = list(self.observation_manager.active_terms["policy"])
         self._llp_obs_term_dims = list(self.observation_manager.group_obs_term_dim["policy"])
 
@@ -46,9 +50,8 @@ class JackalBarnHLPEnv(ManagerBasedRLEnv):
         if hasattr(self, "diff_drive"):
             self.diff_drive.reset(env_ids)
         if hasattr(self, "_elapsed_time_s"):
+            self.last_episode_time_s[env_ids] = self._elapsed_time_s[env_ids]
             self._elapsed_time_s[env_ids] = 0.0
-        if hasattr(self, "_hlp_potential_valid"):
-            self._hlp_potential_valid[env_ids] = False
         if hasattr(self, "scene") and hasattr(self.scene, "sensors"):
             self.scene.write_data_to_sim()
             for sensor in self.scene.sensors.values():
@@ -76,14 +79,7 @@ class JackalBarnHLPEnv(ManagerBasedRLEnv):
         reset_time_outs = self.termination_manager.time_outs.clone()
         rew_buf = self.reward_manager.compute(dt=self.step_dt)
 
-        succ = self.termination_manager.get_term("target_reached").clone()
-        coll = self.termination_manager.get_term("collision").clone()
-        for term_name in ("impact", "root_height"):
-            try:
-                coll = coll | self.termination_manager.get_term(term_name)
-            except (KeyError, ValueError):
-                pass
-        coll = coll & ~succ
+        succ, coll = episode_outcome(self.termination_manager)
         time_out = reset_time_outs & ~succ & ~coll
 
         rew_buf = rew_buf + barn_navigation_metric_bonus(self, success=succ, actual_time_s=self._elapsed_time_s)
@@ -115,6 +111,7 @@ class JackalBarnHLPEnv(ManagerBasedRLEnv):
         self.episode_length_buf += 1
         self.common_step_counter += 1
 
+        phi_start = reference_path_potential(self)
         accumulated_rewards = torch.zeros(self.num_envs, device=self.device, dtype=torch.float32)
         macro_terminated = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
         macro_time_outs = torch.zeros(self.num_envs, dtype=torch.bool, device=self.device)
@@ -137,8 +134,7 @@ class JackalBarnHLPEnv(ManagerBasedRLEnv):
 
             with torch.inference_mode():
                 llp_action = self.llp_policy(obs_llp).clone()
-                llp_action[~active_mask, 0] = -1.0
-                llp_action[~active_mask, 1] = 0.0
+                llp_action[~active_mask] = self._stop_action
 
             rew, term, tout, succ, coll = self._run_llp_micro_step(llp_action, active_mask)
 
@@ -157,9 +153,25 @@ class JackalBarnHLPEnv(ManagerBasedRLEnv):
         accumulated_rewards[new_time_out] -= self.hlp_timeout_penalty
         macro_time_outs |= hlp_timeout
 
+        # Phi(s') e lido antes do reset dos ambientes em timeout; os que terminaram recebem Phi = 0.
+        accumulated_rewards += potential_shaping(
+            phi_start,
+            reference_path_potential(self),
+            episode_ended=macro_terminated | macro_time_outs,
+            gamma=self.cfg.potential_shaping_gamma,
+            scale=self.cfg.potential_shaping_scale,
+        )
+
         timeout_env_ids = (hlp_timeout & ~macro_terminated).nonzero(as_tuple=False).squeeze(-1).int()
         if len(timeout_env_ids) > 0:
             self._reset_idx(timeout_env_ids)
+
+        # Ambientes reiniciados no meio do macro-passo ficaram parados com a acao de parada;
+        # zera a ultima acao para que o novo episodio comece como no treino da LLP.
+        restarted_env_ids = (~active_mask).nonzero(as_tuple=False).squeeze(-1)
+        if len(restarted_env_ids) > 0:
+            self.diff_drive.reset(restarted_env_ids)
+        if len(timeout_env_ids) > 0 or len(restarted_env_ids) > 0:
             self.obs_buf = self.observation_manager.compute(update_history=True)
 
         return self.obs_buf, accumulated_rewards, macro_terminated, macro_time_outs, self.extras

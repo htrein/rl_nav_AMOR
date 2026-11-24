@@ -5,6 +5,7 @@ import pytest
 import torch
 
 import rl_nav.tasks.nav.config.jackal  # noqa: F401
+from rl_nav.tasks.nav.config.jackal.agents.hlp_ppo_cfg import JackalBarnHLPPPORunnerCfg
 from rl_nav.tasks.nav.config.jackal.barn_hlp_env_cfg import JackalBarnHLPEnvCfg
 from rl_nav.tasks.nav.hlp_policy import LowLevelPolicy, assemble_llp_observation
 from rl_nav.tasks.nav.mdp.actions import HLPPreferenceAction, HLPPreferenceActionCfg
@@ -47,21 +48,32 @@ def test_hlp_preference_action_simplex_mapping():
     assert torch.allclose(w[3], torch.tensor([1.0 / 3, 1.0 / 3, 1.0 / 3]), atol=1e-5)
 
 
-def test_frozen_llp_policy_loading():
-    ckpt_path = "logs/rsl_rl/jackal_barn_moppo/2026-10-29_21-45-16/model_2298.pt"
-    policy = LowLevelPolicy(ckpt_path)
+def _write_llp_checkpoint(path, input_dim: int = 737) -> str:
+    dims = [input_dim, 256, 256, 128, 2]
+    sd = {"obs_normalizer._mean": torch.zeros(input_dim), "obs_normalizer._std": torch.ones(input_dim)}
+    for layer, (fan_in, fan_out) in enumerate(zip(dims[:-1], dims[1:])):
+        sd[f"mlp.{2 * layer}.weight"] = torch.randn(fan_out, fan_in) * 0.01
+        sd[f"mlp.{2 * layer}.bias"] = torch.zeros(fan_out)
+    torch.save({"actor_state_dict": sd}, path)
+    return str(path)
 
-    assert policy.input_dim == 107
-    for param in policy.parameters():
-        assert not param.requires_grad
 
-    batch_size = 8
-    dummy_obs = torch.randn(batch_size, 107)
+def test_frozen_llp_policy_loading(tmp_path):
+    policy = LowLevelPolicy(_write_llp_checkpoint(tmp_path / "llp.pt"))
+
+    assert policy.input_dim == 737
+    assert not any(param.requires_grad for param in policy.parameters())
     with torch.no_grad():
-        actions = policy(dummy_obs)
-
-    assert actions.shape == (batch_size, 2)
+        actions = policy(torch.randn(8, 737))
+    assert actions.shape == (8, 2)
     assert not torch.isnan(actions).any()
+
+
+def test_llp_checkpoint_must_be_explicit(tmp_path):
+    with pytest.raises(ValueError):
+        LowLevelPolicy("")
+    with pytest.raises(FileNotFoundError):
+        LowLevelPolicy(str(tmp_path / "inexistente.pt"))
 
 
 def test_hlp_task_registration():
@@ -120,7 +132,7 @@ def test_hlp_env_cfg_structure():
     assert cfg.hlp_collision_penalty == 2.0
     assert cfg.hlp_timeout_penalty == 2.0
     assert not hasattr(cfg, "hlp_step_penalty")
-    assert hasattr(cfg.rewards, "reference_path_potential")
+    assert cfg.potential_shaping_gamma == JackalBarnHLPPPORunnerCfg().algorithm.gamma
     assert not hasattr(cfg.rewards, "progress")
     assert cfg.diff_drive_cfg is not None
     assert cfg.diff_drive_cfg.wheel_left_joint_name == ".*left_wheel.*"

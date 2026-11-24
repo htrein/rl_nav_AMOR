@@ -15,6 +15,23 @@ if TYPE_CHECKING:
     from isaaclab.sensors import ContactSensor, RayCaster
 
 
+FAILURE_TERMS = ("collision", "impact", "root_height", "bad_orientation")
+
+
+def episode_outcome(termination_manager) -> tuple[torch.Tensor, torch.Tensor]:
+    """Classifica o passo atual em (sucesso, falha), mutuamente exclusivos.
+
+    Sucesso tem prioridade quando o alvo e alcancado no mesmo passo de um termo de falha.
+    Capotamento (``bad_orientation``) conta como falha, nao como timeout.
+    """
+    success = termination_manager.get_term("target_reached").clone()
+    failure = torch.zeros_like(success)
+    for name in FAILURE_TERMS:
+        if name in termination_manager.active_terms:
+            failure |= termination_manager.get_term(name)
+    return success, failure & ~success
+
+
 def target_reached(
     env: ManagerBasedRLEnv,
     threshold: float = 0.35,
