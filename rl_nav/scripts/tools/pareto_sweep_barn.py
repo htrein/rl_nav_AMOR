@@ -94,6 +94,7 @@ from rl_nav.tasks.nav.barn_loader import (
 )
 from rl_nav.tasks.nav.config.jackal.agents.moppo_cfg import JackalBarnMOPPORunnerCfg
 from rl_nav.tasks.nav.config.jackal.barn_env_cfg import BarnPhysicsCfg, JackalBarnMOPPOEnvCfg
+from rl_nav.tasks.nav.mdp.terminations import episode_outcome
 
 
 def resolve_checkpoint(checkpoint_arg: str) -> str:
@@ -268,8 +269,7 @@ def main() -> None:
                 newly_done = (dones > 0) & active
                 if torch.any(newly_done):
                     tm = env.termination_manager
-                    succ = tm.get_term("target_reached")
-                    coll = tm.get_term("collision") | tm.get_term("impact") | tm.get_term("root_height")
+                    succ, coll = episode_outcome(tm)
                     ep_success[newly_done] = succ[newly_done]
                     ep_collided[newly_done] = coll[newly_done]
                     completed[newly_done] = True

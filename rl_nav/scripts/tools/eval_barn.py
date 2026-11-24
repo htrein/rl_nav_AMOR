@@ -23,6 +23,8 @@ import glob
 import json
 import math
 import os
+import subprocess
+from datetime import datetime
 
 import numpy as np
 import torch
@@ -32,6 +34,7 @@ from isaaclab.app import AppLauncher
 parser = argparse.ArgumentParser(description="Avalia politicas de navegacao do Jackal nos 300 mundos do benchmark BARN em GPU.")
 parser.add_argument("--task", type=str, default="RLNav-Jackal-BARN-MOPPO-v0", help="ID da tarefa Gym (RLNav-Jackal-BARN-MOPPO-v0 ou RLNav-Jackal-BARN-v0)")
 parser.add_argument("--checkpoint", type=str, default="latest", help="Caminho para o checkpoint .pt, 'latest' ou 'none'")
+parser.add_argument("--llp_checkpoint", type=str, default="", help="Checkpoint da LLP congelada (obrigatorio para a tarefa HLP)")
 parser.add_argument("--num_envs", type=int, default=30, help="Numero de mundos BARN avaliados simultaneamente em GPU")
 parser.add_argument(
     "--split",
@@ -42,11 +45,28 @@ parser.add_argument(
 )
 parser.add_argument("--world_start", type=int, default=None, help="Sobrescreve o indice inicial do mundo BARN (0..299)")
 parser.add_argument("--world_end", type=int, default=None, help="Sobrescreve o indice final do mundo BARN (exclusivo, 1..300)")
-parser.add_argument("--runs_per_world", type=int, default=1, help="Quantidade de episodios avaliados por mundo BARN")
+parser.add_argument("--runs_per_world", type=int, default=40, help="Episodios por mundo BARN (40, como no APPLR)")
 parser.add_argument("--preference", type=float, nargs=3, default=[0.3333, 0.3333, 0.3334], help="Vetor de preferencias w = [w0, w1, w2] para MOPPO")
 parser.add_argument("--collision_threshold", type=float, default=0.00, help="Limiar de folga minima do chassi em metros para considerar colisao (0.00 = contato fisico real)")
-parser.add_argument("--disable_dwa", action="store_true", help="Desativa a camada analitica de velocidades admissiveis (DWA).")
-parser.add_argument("--output_dir", type=str, default="logs/barn_eval", help="Diretorio para salvar relatorios CSV e JSON")
+parser.add_argument(
+    "--enable_dwa",
+    action="store_true",
+    help="Ablacao hibrida: ativa o filtro DWA e a recuperacao sobre os comandos da politica (desligados por padrao).",
+)
+parser.add_argument("--seed", type=int, default=42, help="Semente do ambiente e do torch")
+parser.add_argument(
+    "--friction",
+    type=float,
+    default=None,
+    help="Fixa o atrito das rodas (e zera a carga extra); por padrao usa a mesma randomizacao do treino",
+)
+parser.add_argument("--step_log", action="store_true", help="Salva um CSV por passo de controle (velocidades, folga e w_t)")
+parser.add_argument(
+    "--output_dir",
+    type=str,
+    default=None,
+    help="Diretorio de saida; por padrao logs/barn_eval/<tarefa>_<checkpoint>_<timestamp>",
+)
 AppLauncher.add_app_launcher_args(parser)
 
 args_cli = parser.parse_args()
@@ -69,11 +89,23 @@ from rl_nav.tasks.nav.barn_loader import (
     load_barn_dataset_tensors,
 )
 from rl_nav.tasks.nav.barn_hlp_env import JackalBarnHLPEnv
+from rl_nav.tasks.nav.mdp.terminations import episode_outcome
 from rl_nav.tasks.nav.config.jackal.agents.hlp_ppo_cfg import JackalBarnHLPPPORunnerCfg
 from rl_nav.tasks.nav.config.jackal.agents.moppo_cfg import JackalBarnMOPPORunnerCfg
 from rl_nav.tasks.nav.config.jackal.agents.rsl_rl_ppo_cfg import JackalBarnPPORunnerCfg
 from rl_nav.tasks.nav.config.jackal.barn_env_cfg import BarnPhysicsCfg, JackalBarnEnvCfg, JackalBarnMOPPOEnvCfg
 from rl_nav.tasks.nav.config.jackal.barn_hlp_env_cfg import JackalBarnHLPEnvCfg
+from rl_nav.tasks.nav.mdp.clearance import compute_lidar_clearance_to_footprint
+from rl_nav.utils.motion_metrics import MotionStats
+
+
+def git_revision() -> str:
+    try:
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        dirty = subprocess.call(["git", "diff", "--quiet", "HEAD"]) != 0
+    except (OSError, subprocess.CalledProcessError):
+        return "desconhecido"
+    return f"{commit}{'-dirty' if dirty else ''}"
 
 
 def resolve_checkpoint(checkpoint_arg: str, is_moppo: bool, is_hlp: bool = False) -> str | None:
@@ -105,6 +137,9 @@ def main() -> None:
     is_hlp = "HLP" in args_cli.task
     is_moppo = "MOPPO" in args_cli.task
     resume_path = resolve_checkpoint(args_cli.checkpoint, is_moppo=is_moppo, is_hlp=is_hlp)
+    if is_hlp and not args_cli.llp_checkpoint:
+        raise SystemExit("--llp_checkpoint e obrigatorio para a tarefa HLP (a HLP so e valida sobre a LLP em que foi treinada).")
+    torch.manual_seed(args_cli.seed)
 
     if args_cli.split == "test":
         default_start, default_end = BARN_TEST_WORLDS[0], BARN_TEST_WORLDS[1] + 1
@@ -120,7 +155,15 @@ def main() -> None:
     trial_worlds = [w for w in range(world_start, world_end) for _ in range(max(1, args_cli.runs_per_world))]
     num_envs = min(args_cli.num_envs, len(trial_worlds))
 
-    os.makedirs(args_cli.output_dir, exist_ok=True)
+    world_range_overridden = args_cli.world_start is not None or args_cli.world_end is not None
+    split_label = "custom" if world_range_overridden else args_cli.split
+    output_dir = args_cli.output_dir or os.path.join(
+        "logs",
+        "barn_eval",
+        f"{args_cli.task}_{os.path.splitext(os.path.basename(resume_path or 'none'))[0]}_"
+        f"{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}",
+    )
+    os.makedirs(output_dir, exist_ok=True)
     dataset = load_barn_dataset_tensors(device=args_cli.device)
 
     if is_hlp:
@@ -131,16 +174,22 @@ def main() -> None:
         env_cfg = JackalBarnEnvCfg()
 
     env_cfg.scene.num_envs = num_envs
+    env_cfg.seed = args_cli.seed
     env_cfg.sim.device = args_cli.device
     env_cfg.sim.physics = BarnPhysicsCfg().newton_mjwarp
     env_cfg.events.reset_robot.params["pose_range"] = {"x": (0.0, 0.0), "y": (0.0, 0.0), "yaw": (0.0, 0.0)}
     env_cfg.terminations.collision.params["collision_threshold"] = args_cli.collision_threshold
 
-    if args_cli.disable_dwa:
-        if hasattr(env_cfg.actions, "diff_drive"):
-            env_cfg.actions.diff_drive.enable_dwa_filter = False
-        if hasattr(env_cfg, "diff_drive_cfg"):
-            env_cfg.diff_drive_cfg.enable_dwa_filter = False
+    drive_cfg = env_cfg.diff_drive_cfg if is_hlp else env_cfg.actions.diff_drive
+    drive_cfg.enable_dwa_filter = args_cli.enable_dwa
+    drive_cfg.enable_recovery = args_cli.enable_dwa
+    if is_hlp:
+        env_cfg.llp_checkpoint_path = os.path.abspath(args_cli.llp_checkpoint)
+    if args_cli.friction is not None:
+        friction_params = env_cfg.events.wheel_friction.params
+        friction_params["static_friction_range"] = (args_cli.friction, args_cli.friction)
+        friction_params["dynamic_friction_range"] = (args_cli.friction, args_cli.friction)
+        env_cfg.events.payload_mass.params["mass_distribution_params"] = (0.0, 0.0)
 
     if is_hlp:
         env = JackalBarnHLPEnv(cfg=env_cfg)
@@ -173,6 +222,8 @@ def main() -> None:
         env.fixed_preference_vector = pref_tensor
 
     step_dt = env.step_dt * getattr(env, "macro_decimation", 1)
+    robot = env.scene["robot"]
+    lidar = env.scene.sensors["lidar"]
     max_steps = env.max_episode_length
 
     num_batches = math.ceil(len(trial_worlds) / num_envs)
@@ -196,6 +247,42 @@ def main() -> None:
         ep_steps = torch.zeros(num_envs, device=args_cli.device, dtype=torch.long)
         ep_success = torch.zeros(num_envs, device=args_cli.device, dtype=torch.bool)
         ep_collided = torch.zeros(num_envs, device=args_cli.device, dtype=torch.bool)
+        ep_time_s = torch.zeros(num_envs, device=args_cli.device)
+        motion = MotionStats(num_envs, dt_s=env.step_dt, device=args_cli.device)
+        pref_sum = torch.zeros(num_envs, 3, device=args_cli.device)
+        running = torch.ones(num_envs, device=args_cli.device, dtype=torch.bool)
+        step_rows = []
+
+        def sample_motion(mask: torch.Tensor) -> None:
+            vel = torch.stack([robot.data.root_lin_vel_b.torch[:, 0], robot.data.root_ang_vel_b.torch[:, 2]], dim=-1)
+            clearance = compute_lidar_clearance_to_footprint(lidar, robot)
+            motion.update(vel, clearance, mask)
+            w_t = env.preference_action.processed_actions if is_hlp else None
+            if w_t is not None:
+                pref_sum[mask] += w_t[mask]
+            if args_cli.step_log:
+                for i in mask[:valid_count].nonzero().flatten().tolist():
+                    row = {
+                        "world_idx": batch_slice[i],
+                        "trial": batch_idx * num_envs + i,
+                        "t_s": round(float(motion.steps[i].item()) * env.step_dt, 3),
+                        "v_mps": round(float(vel[i, 0]), 4),
+                        "omega_radps": round(float(vel[i, 1]), 4),
+                        "clearance_m": round(float(clearance[i]), 4),
+                    }
+                    if w_t is not None:
+                        row.update({f"w{k}": round(float(w_t[i, k]), 4) for k in range(3)})
+                    step_rows.append(row)
+
+        if is_hlp:
+            # Amostra a cada micro-passo de 0.04 s, antes do reset, e para no fim do episodio.
+            def micro_step_callback(_action, succ, coll, time_out):
+                ended = succ | coll | time_out
+                running.copy_(running & ~completed)
+                sample_motion(running & ~ended)
+                running.copy_(running & ~ended)
+
+            env.micro_step_callback = micro_step_callback
 
         for _ in range(max_steps):
             if torch.all(completed[:valid_count]):
@@ -209,16 +296,18 @@ def main() -> None:
             ep_steps[active] += 1
 
             newly_done = (dones > 0) & active
+            if not is_hlp:
+                sample_motion(active & ~newly_done)
             if torch.any(newly_done):
-                if is_hlp and hasattr(env, "last_macro_success"):
+                if is_hlp:
                     ep_success[newly_done] = env.last_macro_success[newly_done]
                     ep_collided[newly_done] = env.last_macro_collision[newly_done]
+                    ep_time_s[newly_done] = env.last_episode_time_s[newly_done]
                 else:
-                    tm = env.termination_manager
-                    succ = tm.get_term("target_reached")
-                    coll = tm.get_term("collision") | tm.get_term("impact") | tm.get_term("root_height")
+                    succ, coll = episode_outcome(env.termination_manager)
                     ep_success[newly_done] = succ[newly_done]
                     ep_collided[newly_done] = coll[newly_done]
+                    ep_time_s[newly_done] = ep_steps[newly_done].float() * step_dt
                 completed[newly_done] = True
 
 
@@ -227,7 +316,7 @@ def main() -> None:
             succ_flag = bool(ep_success[i].item())
             coll_flag = bool(ep_collided[i].item())
             timeout_flag = not (succ_flag or coll_flag)
-            actual_time_s = float(ep_steps[i].item()) * step_dt
+            actual_time_s = float(ep_time_s[i].item())
             applr_time_s = compute_applr_traversal_time(
                 success=succ_flag,
                 actual_time_s=actual_time_s,
@@ -249,31 +338,59 @@ def main() -> None:
                 "applr_time_s": round(applr_time_s, 4),
                 "optimal_path_m": round(opt_len_m, 4),
                 "nav_metric": round(nav_score, 4),
+                "rms_jerk_lin": round(float(motion.rms_jerk()[i, 0]), 4),
+                "rms_jerk_ang": round(float(motion.rms_jerk()[i, 1]), 4),
+                "low_clearance_frac": round(float(motion.low_clearance_fraction()[i]), 4),
             })
+            if is_hlp:
+                mean_w = pref_sum[i] / motion.steps[i].clamp(min=1.0)
+                records[-1].update({f"mean_w{k}": round(float(mean_w[k]), 4) for k in range(3)})
+
+        if args_cli.step_log and step_rows:
+            steps_csv = os.path.join(output_dir, "barn_steps.csv")
+            write_header = not os.path.exists(steps_csv)
+            with open(steps_csv, "a", newline="") as f:
+                writer = csv.DictWriter(f, fieldnames=list(step_rows[0].keys()))
+                if write_header:
+                    writer.writeheader()
+                writer.writerows(step_rows)
 
         print(f"  -> Lote [{batch_idx + 1}/{num_batches}] concluido ({len(records)}/{len(trial_worlds)} episodios).")
 
-    trials_csv = os.path.join(args_cli.output_dir, "barn_trials.csv")
+    trials_csv = os.path.join(output_dir, "barn_trials.csv")
     with open(trials_csv, "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(records[0].keys()))
         writer.writeheader()
         writer.writerows(records)
 
+    def mean_of(key: str) -> float:
+        return round(float(np.mean([r[key] for r in records])), 4)
+
     summary = {
         "task": args_cli.task,
         "checkpoint": resume_path,
-        "split": args_cli.split,
+        "llp_checkpoint": os.path.abspath(args_cli.llp_checkpoint) if is_hlp else None,
+        "preference": [float(x) for x in pref] if is_moppo else None,
+        "enable_dwa": args_cli.enable_dwa,
+        "wheel_friction": args_cli.friction if args_cli.friction is not None else "randomizado (treino)",
+        "seed": args_cli.seed,
+        "git_revision": git_revision(),
+        "split": split_label,
         "worlds_evaluated": f"{world_start}..{world_end - 1}",
+        "runs_per_world": max(1, args_cli.runs_per_world),
         "total_trials": len(records),
         "avg_success_rate": round(float(np.mean([r["success"] for r in records])), 4),
         "avg_collision_rate": round(float(np.mean([r["collided"] for r in records])), 4),
         "avg_timeout_rate": round(float(np.mean([r["timeout"] for r in records])), 4),
         "avg_time_s": round(float(np.mean([r["actual_time_s"] for r in records])), 4),
         "avg_applr_time_s": round(float(np.mean([r["applr_time_s"] for r in records])), 4),
-        "avg_barn_nav_metric": round(float(np.mean([r["nav_metric"] for r in records])), 4),
+        "avg_barn_nav_metric": mean_of("nav_metric"),
+        "avg_rms_jerk_lin": mean_of("rms_jerk_lin"),
+        "avg_rms_jerk_ang": mean_of("rms_jerk_ang"),
+        "avg_low_clearance_frac": mean_of("low_clearance_frac"),
     }
 
-    summary_json = os.path.join(args_cli.output_dir, "barn_summary.json")
+    summary_json = os.path.join(output_dir, "barn_summary.json")
     with open(summary_json, "w") as f:
         json.dump(summary, f, indent=2)
 

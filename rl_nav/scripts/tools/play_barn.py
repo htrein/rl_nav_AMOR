@@ -21,6 +21,7 @@ from isaaclab.app import AppLauncher
 parser = argparse.ArgumentParser(description="Visualizacao interativa do Clearpath Jackal no benchmark BARN.")
 parser.add_argument("--world", type=int, default=250, help="Indice do mundo BARN (0..299). Padrao: 250.")
 parser.add_argument("--checkpoint", type=str, default="latest", help="Caminho para o checkpoint .pt da HLP ou 'latest'.")
+parser.add_argument("--llp_checkpoint", type=str, required=True, help="Checkpoint da LLP sobre a qual a HLP foi treinada.")
 parser.add_argument("--real-time", action="store_true", default=True, help="Sincroniza a simulacao com o tempo real (25 Hz).")
 parser.add_argument("--ros2", action="store_true", default=False, help="Habilita publicacao de topicos nativos via ROS 2 Relay.")
 parser.add_argument("--record-bag", type=str, default=None, metavar="BAG_PATH", help="Caminho para gravacao automatica do ROS 2 bag (ativa --ros2).")
@@ -123,6 +124,7 @@ def main():
     cyl_xy = barn_dataset.cylinder_positions_local[args_cli.world, :n_cyl, :2].cpu().numpy().tolist()
 
     env_cfg = JackalBarnHLPEnvCfg()
+    env_cfg.llp_checkpoint_path = os.path.abspath(args_cli.llp_checkpoint)
     env_cfg.scene.num_envs = 1
     env_cfg.sim.device = args_cli.device
     env_cfg.sim.physics = BarnPhysicsCfg().newton_mjwarp

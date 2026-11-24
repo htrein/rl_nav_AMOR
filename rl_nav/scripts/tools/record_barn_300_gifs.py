@@ -25,8 +25,6 @@ import time
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
 RL_NAV_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
 
-DEFAULT_HLP_CKPT = os.path.join(RL_NAV_ROOT, "logs/rsl_rl/jackal_barn_hlp/2026-11-24_14-16-07/model_1250.pt")
-DEFAULT_LLP_CKPT = os.path.join(RL_NAV_ROOT, "logs/rsl_rl/jackal_barn_moppo/2026-11-24_13-26-44/model_5998.pt")
 DEFAULT_OUTPUT_DIR = os.path.join(REPO_ROOT, "gifs_barn_rl_puro_suave")
 
 
@@ -72,8 +70,8 @@ def main() -> None:
     from isaaclab.app import AppLauncher
 
     parser = argparse.ArgumentParser(description="Gera 300 GIFs Tri-Pane no BARN usando a politica RL puro (30% sucesso).")
-    parser.add_argument("--hlp-checkpoint", type=str, default=DEFAULT_HLP_CKPT, help="Checkpoint .pt da HLP (padrao: baseline 30%).")
-    parser.add_argument("--llp-checkpoint", type=str, default=DEFAULT_LLP_CKPT, help="Checkpoint .pt da LLP (padrao: baseline 30%).")
+    parser.add_argument("--hlp-checkpoint", type=str, required=True, help="Checkpoint .pt da HLP.")
+    parser.add_argument("--llp-checkpoint", type=str, required=True, help="Checkpoint .pt da LLP sobre a qual a HLP foi treinada.")
     parser.add_argument("--output-dir", type=str, default=DEFAULT_OUTPUT_DIR, help="Pasta de saida para os 300 GIFs.")
     parser.add_argument("--world-start", type=int, default=0, help="Indice inicial do mundo BARN (inclusivo, 0..299).")
     parser.add_argument("--world-end", type=int, default=300, help="Indice final do mundo BARN (exclusivo, 1..300).")
@@ -247,7 +245,6 @@ def main() -> None:
 
             t_w_start = time.time()
 
-            env._active_world_ids = None
             env.fixed_barn_world_ids = torch.tensor([w], device=args_cli.device, dtype=torch.long)
             ep_state["recording"] = False
             env.reset()

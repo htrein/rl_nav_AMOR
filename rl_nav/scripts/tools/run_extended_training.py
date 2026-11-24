@@ -43,23 +43,6 @@ def find_newest_run_dir(base_dir: str, min_mtime: float) -> str:
     return candidates[0][1]
 
 
-def update_hlp_llp_checkpoint(config_file: str, new_llp_path: str) -> None:
-    """Atualiza o caminho do checkpoint da LLP no arquivo de configuracao da HLP."""
-    with open(config_file, "r", encoding="utf-8") as f:
-        content = f.read()
-
-    pattern = r'llp_checkpoint_path:\s*str\s*=\s*"[^"]*"'
-    replacement = f'llp_checkpoint_path: str = "{new_llp_path}"'
-
-    if not re.search(pattern, content):
-        raise ValueError(f"Padrao llp_checkpoint_path nao encontrado em: {config_file}")
-
-    new_content = re.sub(pattern, replacement, content)
-    with open(config_file, "w", encoding="utf-8") as f:
-        f.write(new_content)
-    print(f"[INFO] Configuracao da HLP atualizada: llp_checkpoint_path = {new_llp_path}")
-
-
 def run_command_stream(cmd: list[str], cwd: str, env: dict[str, str]) -> int:
     """Executa comando com streaming em tempo real do stdout/stderr."""
     print(f"[EXEC] {' '.join(cmd)}")
@@ -84,20 +67,21 @@ def main():
     parser = argparse.ArgumentParser(
         description="Treinamento estendido sequencial de RL Puro (LLP MOPPO + HLP AMOR) e avaliacao no BARN."
     )
-    parser.add_argument("--llp-iterations", type=int, default=1500, help="Iteracoes adicionais para LLP MOPPO")
+    parser.add_argument("--seed", type=int, default=42, help="Semente usada no treino da LLP, da HLP e na avaliacao")
+    parser.add_argument("--llp-iterations", type=int, default=3500, help="Iteracoes de treino da LLP MOPPO")
     parser.add_argument(
         "--llp-checkpoint",
         type=str,
-        default="logs/rsl_rl/jackal_barn_moppo/2026-11-08_16-32-04/model_5497.pt",
-        help="Checkpoint base da LLP para fine-tuning",
+        default="none",
+        help="Com o estagio 1: checkpoint para retomar ('none' treina do zero). Com --skip-llp: LLP usada pela HLP.",
     )
     parser.add_argument("--llp-num-envs", type=int, default=128, help="Ambientes paralelos para treino da LLP")
     parser.add_argument("--hlp-iterations", type=int, default=1500, help="Iteracoes de treino para HLP AMOR")
     parser.add_argument(
         "--hlp-checkpoint",
         type=str,
-        default="logs/rsl_rl/jackal_barn_hlp/2026-11-08_17-11-35/model_1998.pt",
-        help="Checkpoint base da HLP para fine-tuning",
+        default="none",
+        help="Com o estagio 2: checkpoint para retomar ('none' treina do zero). Com --skip-hlp: HLP avaliada.",
     )
     parser.add_argument("--hlp-num-envs", type=int, default=64, help="Ambientes paralelos para treino da HLP")
     parser.add_argument("--eval-num-envs", type=int, default=50, help="Ambientes paralelos para avaliacao")
@@ -127,9 +111,6 @@ def main():
     }
 
     resolved_llp_model = args.llp_checkpoint
-    hlp_cfg_file = os.path.join(
-        rl_nav_root, "src", "rl_nav", "tasks", "nav", "config", "jackal", "barn_hlp_env_cfg.py"
-    )
 
     # --------------------------------------------------------------------------
     # ESTAGIO 1: Treinamento Estendido da LLP (MOPPO)
@@ -155,6 +136,8 @@ def main():
             str(args.llp_num_envs),
             "--max_iterations",
             str(args.llp_iterations),
+            "--seed",
+            str(args.seed),
         ]
         if args.llp_checkpoint and args.llp_checkpoint.lower() != "none":
             cmd_llp.extend(["--checkpoint", args.llp_checkpoint])
@@ -175,14 +158,16 @@ def main():
             "checkpoint": resolved_llp_model,
         }
 
-        # Atualiza a referencia no arquivo barn_hlp_env_cfg.py
-        update_hlp_llp_checkpoint(hlp_cfg_file, resolved_llp_model)
     else:
         print("[INFO] Estagio 1 (LLP) pulado por parametro CLI.")
 
     # --------------------------------------------------------------------------
     # ESTAGIO 2: Treinamento Estendido da HLP (AMOR)
     # --------------------------------------------------------------------------
+    if not resolved_llp_model or resolved_llp_model.lower() == "none":
+        sys.exit("[ERRO] A HLP precisa de uma LLP: rode o estagio 1 ou passe --llp-checkpoint com --skip-llp.")
+    resolved_llp_model = os.path.abspath(os.path.join(rl_nav_root, resolved_llp_model))
+
     resolved_hlp_model = args.hlp_checkpoint
     if not args.skip_hlp:
         print("\n" + "=" * 80)
@@ -206,6 +191,9 @@ def main():
             str(args.hlp_num_envs),
             "--max_iterations",
             str(args.hlp_iterations),
+            "--seed",
+            str(args.seed),
+            f"env.llp_checkpoint_path={resolved_llp_model}",
         ]
         if args.hlp_checkpoint and args.hlp_checkpoint.lower() != "none":
             cmd_hlp.extend(["--checkpoint", args.hlp_checkpoint])
@@ -229,15 +217,15 @@ def main():
         print("[INFO] Estagio 2 (HLP) pulado por parametro CLI.")
 
     # --------------------------------------------------------------------------
-    # ESTAGIO 3: Avaliacao Oficial no BARN (Mundos de Teste 250..299 e Mundo 200)
+    # ESTAGIO 3: Avaliacao nos mundos de teste do BARN (250..299)
     # --------------------------------------------------------------------------
     if not args.skip_eval:
         print("\n" + "=" * 80)
-        print(f"[ESTAGIO 3/3] Avaliacao Comparativa no Benchmark BARN")
+        print("[ESTAGIO 3/3] Avaliacao nos 50 mundos de teste do BARN (250..299)")
         print(f"  -> Avaliando HLP: {resolved_hlp_model}")
         print("=" * 80 + "\n")
 
-        # 1. 50 mundos de teste confinados (250..299)
+        eval_dir = os.path.join(rl_nav_root, "logs", "barn_eval", f"pipeline_seed{args.seed}_{datetime.now():%Y-%m-%d_%H-%M-%S}")
         cmd_eval_test = [
             "uv",
             "run",
@@ -247,37 +235,23 @@ def main():
             "RLNav-Jackal-BARN-HLP-v0",
             "--checkpoint",
             resolved_hlp_model,
+            "--llp_checkpoint",
+            resolved_llp_model,
             "--split",
             "test",
+            "--runs_per_world",
+            "40",
+            "--seed",
+            str(args.seed),
             "--num_envs",
             str(args.eval_num_envs),
+            "--output_dir",
+            eval_dir,
         ]
         exit_code = run_command_stream(cmd_eval_test, cwd=rl_nav_root, env=subproc_env)
         if exit_code != 0:
             print(f"[AVISO] Avaliacao do split test retornou codigo {exit_code}")
-
-        # 2. Mundo desafiador 200 (10 repetições)
-        cmd_eval_200 = [
-            "uv",
-            "run",
-            "python",
-            "scripts/tools/eval_barn.py",
-            "--task",
-            "RLNav-Jackal-BARN-HLP-v0",
-            "--checkpoint",
-            resolved_hlp_model,
-            "--world_start",
-            "200",
-            "--world_end",
-            "201",
-            "--runs_per_world",
-            "10",
-            "--num_envs",
-            "10",
-        ]
-        exit_code = run_command_stream(cmd_eval_200, cwd=rl_nav_root, env=subproc_env)
-        if exit_code != 0:
-            print(f"[AVISO] Avaliacao do Mundo 200 retornou codigo {exit_code}")
+        summary_report["stages"]["eval"] = {"output_dir": eval_dir, "exit_code": exit_code}
 
     summary_report["timestamp_end"] = datetime.now().isoformat()
     with open(args.output_summary, "w", encoding="utf-8") as f:
