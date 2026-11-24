@@ -32,7 +32,7 @@ parser.add_argument(
     type=str,
     choices=["test", "train", "all"],
     default="test",
-    help="Divisao APPLR: 'test' (mundos 250..299), 'train' (0..249) ou 'all' (0..299)",
+    help="Divisao APPLR: 'test' (50 mundos sorteados), 'train' (os outros 250) ou 'all' (300)",
 )
 parser.add_argument("--world_start", type=int, default=None, help="Indice inicial do mundo BARN (sobrescreve split)")
 parser.add_argument("--world_end", type=int, default=None, help="Indice final exclusivo do mundo BARN")
@@ -85,9 +85,7 @@ from isaaclab_rl.entrypoints.backends.train_rsl_rl import check_rsl_rl_version, 
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, create_rsl_rl_runner
 
 from rl_nav.tasks.nav.barn_loader import (
-    BARN_TEST_WORLDS,
-    BARN_TRAIN_WORLDS,
-    NUM_BARN_WORLDS,
+    select_barn_worlds,
     compute_applr_traversal_time,
     compute_barn_navigation_metric,
     load_barn_dataset_tensors,
@@ -144,18 +142,8 @@ def main() -> None:
     resume_path = resolve_checkpoint(args_cli.checkpoint)
     print(f"[INFO] Checkpoint resolvido: {resume_path}")
 
-    if args_cli.split == "test":
-        default_start, default_end = BARN_TEST_WORLDS[0], BARN_TEST_WORLDS[1] + 1
-    elif args_cli.split == "train":
-        default_start, default_end = BARN_TRAIN_WORLDS[0], BARN_TRAIN_WORLDS[1] + 1
-    else:
-        default_start, default_end = 0, NUM_BARN_WORLDS
-
-    raw_start = args_cli.world_start if args_cli.world_start is not None else default_start
-    raw_end = args_cli.world_end if args_cli.world_end is not None else default_end
-    world_start = max(0, min(NUM_BARN_WORLDS - 1, raw_start))
-    world_end = max(world_start + 1, min(NUM_BARN_WORLDS, raw_end))
-    trial_worlds = list(range(world_start, world_end))
+    worlds = select_barn_worlds(args_cli.split, args_cli.world_start, args_cli.world_end)
+    trial_worlds = list(worlds)
 
     if args_cli.preferences is not None:
         preferences = parse_preference_list(args_cli.preferences)
@@ -359,7 +347,7 @@ def main() -> None:
         "task": args_cli.task,
         "checkpoint": resume_path,
         "split": args_cli.split,
-        "worlds": f"{world_start}..{world_end - 1}",
+        "worlds": worlds,
         "num_preferences": len(preferences),
         "total_trials": len(preferences) * len(trial_worlds),
         "morl_metrics": morl_metrics_dict,

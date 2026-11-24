@@ -217,11 +217,11 @@ def main():
         print("[INFO] Estagio 2 (HLP) pulado por parametro CLI.")
 
     # --------------------------------------------------------------------------
-    # ESTAGIO 3: Avaliacao nos mundos de teste do BARN (250..299)
+    # ESTAGIO 3: Avaliacao nos 50 mundos de teste sorteados do BARN
     # --------------------------------------------------------------------------
     if not args.skip_eval:
         print("\n" + "=" * 80)
-        print("[ESTAGIO 3/3] Avaliacao nos 50 mundos de teste do BARN (250..299)")
+        print("[ESTAGIO 3/3] Avaliacao nos 50 mundos de teste sorteados do BARN")
         print(f"  -> Avaliando HLP: {resolved_hlp_model}")
         print("=" * 80 + "\n")
 

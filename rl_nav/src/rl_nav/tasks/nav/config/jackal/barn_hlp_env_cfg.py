@@ -33,8 +33,6 @@ class BarnHLPActionsCfg:
         asset_name="robot",
         num_objectives=3,
         temperature=1.0,
-        min_safety_floor=0.0,
-        clearance_threshold=0.35,
     )
 
 
@@ -65,3 +63,8 @@ class JackalBarnHLPEnvCfg(JackalBarnEnvCfg):
     potential_shaping_scale: float = 0.1
     potential_shaping_gamma: float = 0.99
     """Deve ser igual ao gamma do PPO da HLP (hlp_ppo_cfg) para o shaping preservar a politica otima."""
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        # A LLP congelada ja passou pelo currículo; a HLP treina direto em todos os mundos de treino.
+        self.events.reset_barn_obstacles.params["curriculum_steps"] = 0

@@ -41,7 +41,7 @@ parser.add_argument(
     type=str,
     choices=["test", "train", "all"],
     default="test",
-    help="Divisao de mundos do APPLR: 'test' (50 mundos: 250..299), 'train' (250 mundos: 0..249) ou 'all' (300 mundos: 0..299)",
+    help="Divisao de mundos do APPLR: 'test' (50 mundos sorteados), 'train' (os outros 250) ou 'all' (300)",
 )
 parser.add_argument("--world_start", type=int, default=None, help="Sobrescreve o indice inicial do mundo BARN (0..299)")
 parser.add_argument("--world_end", type=int, default=None, help="Sobrescreve o indice final do mundo BARN (exclusivo, 1..300)")
@@ -81,9 +81,7 @@ from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, create_rsl_rl_runner
 
 import rl_nav.tasks.nav.config.jackal  # noqa: F401
 from rl_nav.tasks.nav.barn_loader import (
-    BARN_TEST_WORLDS,
-    BARN_TRAIN_WORLDS,
-    NUM_BARN_WORLDS,
+    select_barn_worlds,
     compute_applr_traversal_time,
     compute_barn_navigation_metric,
     load_barn_dataset_tensors,
@@ -141,18 +139,8 @@ def main() -> None:
         raise SystemExit("--llp_checkpoint e obrigatorio para a tarefa HLP (a HLP so e valida sobre a LLP em que foi treinada).")
     torch.manual_seed(args_cli.seed)
 
-    if args_cli.split == "test":
-        default_start, default_end = BARN_TEST_WORLDS[0], BARN_TEST_WORLDS[1] + 1
-    elif args_cli.split == "train":
-        default_start, default_end = BARN_TRAIN_WORLDS[0], BARN_TRAIN_WORLDS[1] + 1
-    else:
-        default_start, default_end = 0, NUM_BARN_WORLDS
-
-    raw_start = args_cli.world_start if args_cli.world_start is not None else default_start
-    raw_end = args_cli.world_end if args_cli.world_end is not None else default_end
-    world_start = max(0, min(NUM_BARN_WORLDS - 1, raw_start))
-    world_end = max(world_start + 1, min(NUM_BARN_WORLDS, raw_end))
-    trial_worlds = [w for w in range(world_start, world_end) for _ in range(max(1, args_cli.runs_per_world))]
+    worlds = select_barn_worlds(args_cli.split, args_cli.world_start, args_cli.world_end)
+    trial_worlds = [w for w in worlds for _ in range(max(1, args_cli.runs_per_world))]
     num_envs = min(args_cli.num_envs, len(trial_worlds))
 
     world_range_overridden = args_cli.world_start is not None or args_cli.world_end is not None
@@ -231,7 +219,7 @@ def main() -> None:
 
     print(
         f"[INFO] Avaliando {len(trial_worlds)} episodios BARN "
-        f"(mundos {world_start}..{world_end - 1}) em {num_batches} lotes de {num_envs} ambientes..."
+        f"({len(worlds)} mundos) em {num_batches} lotes de {num_envs} ambientes..."
     )
 
     for batch_idx in range(num_batches):
@@ -255,7 +243,9 @@ def main() -> None:
 
         def sample_motion(mask: torch.Tensor) -> None:
             vel = torch.stack([robot.data.root_lin_vel_b.torch[:, 0], robot.data.root_ang_vel_b.torch[:, 2]], dim=-1)
-            clearance = compute_lidar_clearance_to_footprint(lidar, robot)
+            # Sem obstaculo ao alcance a folga e indefinida; vale o alcance maximo do LiDAR.
+            max_range = lidar.cfg.max_distance
+            clearance = torch.nan_to_num(compute_lidar_clearance_to_footprint(lidar, robot), nan=max_range).clamp(max=max_range)
             motion.update(vel, clearance, mask)
             w_t = env.preference_action.processed_actions if is_hlp else None
             if w_t is not None:
@@ -376,7 +366,7 @@ def main() -> None:
         "seed": args_cli.seed,
         "git_revision": git_revision(),
         "split": split_label,
-        "worlds_evaluated": f"{world_start}..{world_end - 1}",
+        "worlds_evaluated": worlds,
         "runs_per_world": max(1, args_cli.runs_per_world),
         "total_trials": len(records),
         "avg_success_rate": round(float(np.mean([r["success"] for r in records])), 4),

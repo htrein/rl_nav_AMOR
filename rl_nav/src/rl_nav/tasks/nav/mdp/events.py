@@ -11,6 +11,8 @@ Referencias:
 - Yang, R., Sun, X., & Narasimhan, K., NeurIPS 2019.
 """
 
+import math
+
 import torch
 from typing import TYPE_CHECKING
 
@@ -93,15 +95,32 @@ def sample_preference_vector(
         env.preference_vector[env_ids] = sampled_weights
 
 
+def curriculum_pool_size(num_worlds: int, step: int, curriculum_steps: int, start_fraction: float) -> int:
+    """Quantos dos mundos mais faceis estao liberados no passo ``step`` do currículo."""
+    if curriculum_steps <= 0:
+        return num_worlds
+    progress = min(1.0, step / curriculum_steps)
+    fraction = start_fraction + (1.0 - start_fraction) * progress
+    return max(1, math.ceil(fraction * num_worlds))
+
+
 def reset_barn_world(
     env: ManagerBasedRLEnv,
     env_ids: torch.Tensor | slice | None,
-    world_range: tuple[int, int] = (0, NUM_BARN_WORLDS - 1),
+    world_ids: tuple[int, ...] = tuple(range(NUM_BARN_WORLDS)),
+    curriculum_steps: int = 0,
+    curriculum_start_fraction: float = 1.0 / 3.0,
 ) -> None:
     """Reposiciona em lote os cilindros estaticos do dataset BARN para os ambientes indicados.
 
     Atualiza diretamente o buffer GPU shape_transform do Newton (zero DOFs extras na matriz
     de massa do MuJoCo) e notifica o solucionador MJWarp e o BVH do sensor RayCaster.
+
+    Com ``curriculum_steps > 0``, os mundos sao sorteados apenas entre os mais faceis de
+    ``world_ids`` (indices menores, ja que o BARN e ordenado por dificuldade). A fracao
+    disponivel cresce linearmente de ``curriculum_start_fraction`` ate 1 ao longo de
+    ``curriculum_steps`` passos do ambiente (Bengio et al., ICML 2009; sugerido como trabalho
+    futuro pelo APPLR, Xu et al., ICRA 2021, Sec. V).
     """
     if env_ids is None or isinstance(env_ids, slice):
         resolved_env_ids = torch.arange(env.num_envs, device=env.device, dtype=torch.long)
@@ -130,15 +149,9 @@ def reset_barn_world(
     if isinstance(fixed_ids, torch.Tensor):
         env.barn_world_ids[resolved_env_ids] = fixed_ids[resolved_env_ids].to(device=env.device, dtype=torch.long)
     else:
-        low = max(0, int(world_range[0]))
-        high = min(NUM_BARN_WORLDS - 1, int(world_range[1]))
-        sampled = torch.randint(
-            low,
-            high + 1,
-            (len(resolved_env_ids),),
-            device=env.device,
-            dtype=torch.long,
-        )
+        pool = torch.tensor(sorted(world_ids), device=env.device, dtype=torch.long)
+        pool = pool[: curriculum_pool_size(len(pool), env.common_step_counter, curriculum_steps, curriculum_start_fraction)]
+        sampled = pool[torch.randint(0, len(pool), (len(resolved_env_ids),), device=env.device)]
         env.barn_world_ids[resolved_env_ids] = sampled
 
     world_ids = env.barn_world_ids[resolved_env_ids]

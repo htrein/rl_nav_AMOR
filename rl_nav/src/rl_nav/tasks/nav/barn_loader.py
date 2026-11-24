@@ -33,8 +33,28 @@ import torch
 
 BARN_DATASET_URL = "https://www.cs.utexas.edu/~xiao/BARN/BARN_dataset.zip"
 NUM_BARN_WORLDS = 300
-BARN_TRAIN_WORLDS = (0, 249)  # 250 mundos de treino (conforme APPLR / Xu et al., ICRA 2021)
-BARN_TEST_WORLDS = (250, 299)  # 50 mundos de teste nao vistos
+# Os mundos do BARN estao ordenados por dificuldade crescente (as metricas de Perille et al.
+# caem com o indice), entao um teste contiguo como 250..299 seria so o tercil mais dificil.
+# Como no APPLR (Xu et al., ICRA 2021, Sec. IV-A), os 50 mundos de teste sao sorteados:
+# numpy.random.default_rng(0).permutation(300)[:50], fixados aqui para reprodutibilidade.
+BARN_TEST_WORLDS = (
+    0, 5, 17, 31, 33, 36, 39, 41, 44, 47, 70, 71, 75, 84, 90, 103, 106, 107, 116, 119,
+    128, 132, 140, 148, 149, 150, 155, 161, 162, 168, 185, 195, 199, 205, 206, 208, 209, 210, 215, 218,
+    229, 233, 255, 266, 272, 277, 282, 286, 291, 294,
+)
+BARN_TRAIN_WORLDS = tuple(w for w in range(NUM_BARN_WORLDS) if w not in BARN_TEST_WORLDS)
+
+
+def select_barn_worlds(split: str, world_start: int | None = None, world_end: int | None = None) -> list[int]:
+    """Mundos da divisao 'test', 'train' ou 'all', ou o intervalo [world_start, world_end) se informado."""
+    if world_start is not None or world_end is not None:
+        start = 0 if world_start is None else world_start
+        end = NUM_BARN_WORLDS if world_end is None else world_end
+        if not 0 <= start < end <= NUM_BARN_WORLDS:
+            raise ValueError(f"Intervalo de mundos invalido: [{start}, {end}); use 0 <= inicio < fim <= {NUM_BARN_WORLDS}.")
+        return list(range(start, end))
+    splits = {"test": BARN_TEST_WORLDS, "train": BARN_TRAIN_WORLDS, "all": tuple(range(NUM_BARN_WORLDS))}
+    return list(splits[split])
 BARN_GRID_SIZE = 30
 BARN_CYLINDER_RADIUS = 0.075
 BARN_CYLINDER_HEIGHT = 1.0

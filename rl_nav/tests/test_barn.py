@@ -124,11 +124,13 @@ def test_compute_optimal_path_length():
 
 
 def test_applr_metrics_and_splits():
-    """Valida a divisao 250 treino / 50 teste e o calculo de tempo penalizado do APPLR."""
-    assert BARN_TRAIN_WORLDS == (0, 249)
-    assert BARN_TEST_WORLDS == (250, 299)
-    assert (BARN_TRAIN_WORLDS[1] - BARN_TRAIN_WORLDS[0] + 1) == 250
-    assert (BARN_TEST_WORLDS[1] - BARN_TEST_WORLDS[0] + 1) == 50
+    """Valida a divisao aleatoria 250 treino / 50 teste e o calculo de tempo penalizado do APPLR."""
+    assert len(BARN_TEST_WORLDS) == 50 and len(BARN_TRAIN_WORLDS) == 250
+    assert set(BARN_TEST_WORLDS).isdisjoint(BARN_TRAIN_WORLDS)
+    assert set(BARN_TEST_WORLDS) | set(BARN_TRAIN_WORLDS) == set(range(300))
+    assert list(BARN_TEST_WORLDS) == sorted(int(w) for w in np.random.default_rng(0).permutation(300)[:50])
+    # O teste cobre todas as faixas de dificuldade, nao so os ultimos (mais dificeis) mundos.
+    assert all(any(a <= w < a + 100 for w in BARN_TEST_WORLDS) for a in (0, 100, 200))
 
     # Sucesso: tempo efetivo
     assert compute_applr_traversal_time(True, actual_time_s=23.4) == 23.4
@@ -475,7 +477,28 @@ def test_symmetric_linear_braking_rate_limiter():
     assert torch.isclose(action_term.processed_actions[0, 1], torch.tensor(1.40), atol=1e-5)
 
 
+def test_select_barn_worlds():
+    from rl_nav.tasks.nav.barn_loader import select_barn_worlds
+
+    assert select_barn_worlds("test") == list(BARN_TEST_WORLDS)
+    assert select_barn_worlds("test", world_start=200, world_end=201) == [200]
+    with pytest.raises(ValueError):
+        select_barn_worlds("test", world_start=10, world_end=10)
 
 
+def test_curriculum_pool_grows_from_easiest_worlds():
+    from rl_nav.tasks.nav.mdp.events import curriculum_pool_size
 
+    assert curriculum_pool_size(250, step=0, curriculum_steps=1000, start_fraction=1 / 3) == 84
+    assert curriculum_pool_size(250, step=500, curriculum_steps=1000, start_fraction=1 / 3) == 167
+    assert curriculum_pool_size(250, step=5000, curriculum_steps=1000, start_fraction=1 / 3) == 250
+    assert curriculum_pool_size(250, step=0, curriculum_steps=0, start_fraction=1 / 3) == 250
+
+
+def test_hlp_trains_without_curriculum():
+    from rl_nav.tasks.nav.config.jackal.barn_env_cfg import JackalBarnMOPPOEnvCfg
+    from rl_nav.tasks.nav.config.jackal.barn_hlp_env_cfg import JackalBarnHLPEnvCfg
+
+    assert JackalBarnMOPPOEnvCfg().events.reset_barn_obstacles.params["curriculum_steps"] > 0
+    assert JackalBarnHLPEnvCfg().events.reset_barn_obstacles.params["curriculum_steps"] == 0
 
