@@ -20,7 +20,7 @@ O repositório possui validação ativa via Git hook (`.githooks/commit-msg`). M
 
 | Tipo | Descrição | Exemplo |
 | :--- | :--- | :--- |
-| `feat` | Nova funcionalidade ou componente | `feat(sensor): add 2d lidar raycaster to husky` |
+| `feat` | Nova funcionalidade ou componente | `feat(sensor): add 2d lidar raycaster to jackal` |
 | `fix` | Correção de erro ou falha | `fix(ros2): resolve timestamp sync in rviz relay` |
 | `docs` | Alterações em documentação ou comentários | `docs(readme): update execution instructions` |
 | `refactor` | Refatoração interna sem alteração de comportamento | `refactor(mdp): simplify quat inverse transformation` |
@@ -36,7 +36,7 @@ O repositório possui validação ativa via Git hook (`.githooks/commit-msg`). M
 
 * Escreva a descrição em tom imperativo e direto (exemplo: `add lidar` em vez de `added lidar`).
 * Não adicione ponto final na primeira linha do commit.
-* Especifique o escopo sempre que a alteração for pontual (exemplo: `(husky)`, `(ros2)`, `(mdp)`, `(docs)`).
+* Especifique o escopo sempre que a alteração for pontual (exemplo: `(jackal)`, `(ros2)`, `(mdp)`, `(docs)`).
 
 ---
 

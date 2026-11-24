@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Script de instalacao e configuracao do ambiente AMOR-Nav (Isaac Lab + Husky)
+# Script de instalacao e configuracao do ambiente AMOR-Nav (Isaac Lab + Jackal)
 set -e
 
 echo "[1/5] Verificando pre-requisitos do sistema..."
@@ -51,5 +51,5 @@ echo "[5/5] Instalacao concluida com sucesso."
 echo "=============================================================================="
 echo "Execucao:"
 echo "   cd $SCRIPT_DIR/rl_nav"
-echo "   uv run isaaclab play --task RLNav-Husky-v0 --num_envs 2 --experiment_name husky_nav --viz kit"
+echo "   uv run python scripts/tools/play_barn.py --world 200"
 echo "=============================================================================="

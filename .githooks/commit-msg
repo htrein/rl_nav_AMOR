@@ -29,7 +29,7 @@ if ! [[ "$commit_msg" =~ $pattern ]]; then
     echo -e "  \033[0;36mperf\033[0m     - Otimizações de desempenho / tensores GPU"
     echo -e "  \033[0;36mci\033[0m       - Automações ou pipelines de CI/CD\n"
     echo -e "\033[1mExemplos válidos:\033[0m"
-    echo -e "  feat(husky): add yellow visual heading indicator"
+    echo -e "  feat(jackal): add yellow visual heading indicator"
     echo -e "  fix(ros2): resolve timestamp sync in rviz relay"
     echo -e "  docs(readme): update execution instructions\n"
     exit 1
