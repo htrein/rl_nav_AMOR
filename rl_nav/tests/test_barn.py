@@ -424,6 +424,58 @@ def test_recovery_behavior_backup_on_stall():
     assert torch.isclose(action_term.processed_actions[0, 0], torch.tensor(-0.25), atol=0.05)
 
 
+def test_symmetric_linear_braking_rate_limiter():
+    """Garante frenagem linear simetrica (sem multiplicador 3x que causava stoppie no Jackal)."""
+    from rl_nav.tasks.nav.config.jackal.barn_env_cfg import BarnActionsCfg
+    from rl_nav.tasks.nav.mdp.actions import DifferentialDriveVelocityAction, DifferentialDriveVelocityActionCfg
+
+    barn_cfg = BarnActionsCfg().diff_drive
+    assert barn_cfg.max_linear_velocity == 1.0
+    assert barn_cfg.max_angular_velocity == 1.5
+    assert barn_cfg.max_linear_acceleration == 1.5
+    assert barn_cfg.max_angular_acceleration == 2.5
+    assert barn_cfg.enable_dwa_filter is False
+    assert barn_cfg.enable_recovery is False
+
+    cfg = DifferentialDriveVelocityActionCfg(
+        asset_name="robot",
+        wheel_left_joint_name="left",
+        wheel_right_joint_name="right",
+        wheel_radius=0.098,
+        wheel_base=0.3755,
+        min_linear_velocity=-0.20,
+        max_linear_velocity=1.0,
+        max_angular_velocity=1.5,
+        max_linear_acceleration=1.5,
+        max_angular_acceleration=2.5,
+        enable_dwa_filter=False,
+        enable_recovery=False,
+    )
+
+    env = MagicMock()
+    env.device = "cpu"
+    env.num_envs = 1
+    env.step_dt = 0.04
+    robot = MagicMock()
+    robot.device = "cpu"
+    robot.num_envs = 1
+    robot.find_joints = MagicMock(side_effect=[([0], ["left"]), ([1], ["right"])])
+    env.scene.__getitem__.return_value = robot
+
+    action_term = DifferentialDriveVelocityAction(cfg, env)
+    action_term._processed_actions[0, 0] = 1.0
+    action_term._processed_actions[0, 1] = 1.5
+
+    # Comando de frenagem total e inversao angular no mesmo passo
+    action_term.process_actions(torch.tensor([[-1.0, -1.0]]))
+
+    # max_dv = 1.5 * 0.04 = 0.06 m/s (antes era 3x = 0.18 m/s)
+    # max_dw = 2.5 * 0.04 = 0.10 rad/s
+    assert torch.isclose(action_term.processed_actions[0, 0], torch.tensor(0.94), atol=1e-5)
+    assert torch.isclose(action_term.processed_actions[0, 1], torch.tensor(1.40), atol=1e-5)
+
+
+
 
 
 

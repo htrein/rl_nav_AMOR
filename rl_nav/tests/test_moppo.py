@@ -143,9 +143,9 @@ def test_moppo_runner_integration():
     """Valida integracao completa de MOPPO com OnPolicyRunner e loop de treinamento."""
     from unittest.mock import MagicMock
     from rsl_rl.runners.on_policy_runner import OnPolicyRunner
-    from rl_nav.tasks.nav.config.husky.agents.moppo_cfg import HuskyMOPPORunnerCfg
+    from rl_nav.tasks.nav.config.jackal.agents.moppo_cfg import JackalMOPPORunnerCfg
 
-    cfg = HuskyMOPPORunnerCfg().to_dict()
+    cfg = JackalMOPPORunnerCfg().to_dict()
     cfg["num_steps_per_env"] = 4
     cfg["algorithm"]["num_learning_epochs"] = 1
     cfg["algorithm"]["num_mini_batches"] = 1

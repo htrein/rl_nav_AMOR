@@ -38,8 +38,8 @@ def sample_preference_vector(
 
     Modos de amostragem suportados:
     - 'dirichlet': Amostragem estocastica continua w ~ Dir(alpha) (Alegre et al., SIGGRAPH 2025).
-    - 'corner_weights': Amostragem uniforme sobre vertices e corner weights do simplex de Pareto
-      para maximizar a reducao da perda de utilidade (Alegre et al., JAAMAS 2026, Teorema 1).
+    - 'corner_weights': Amostragem uniforme sobre um conjunto fixo de pontos do simplex
+      (vertices, pontos medios e baricentro; ver generate_corner_weights).
     - 'extreme_weights': Amostragem estrita apenas nos vertices puros canonicos (e_1, ..., e_K).
     """
     if env_ids is None:

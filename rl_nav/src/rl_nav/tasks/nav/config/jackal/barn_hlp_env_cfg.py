@@ -4,13 +4,14 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-
-"""Configuracao do ambiente hierarquico (HLP) no benchmark BARN.
-
-Referencias:
-- Xiao et al., "APPLR", IEEE RA-L / ICRA 2021.
-- Alegre et al., "AMOR", ACM TOG / SIGGRAPH 2025.
-"""
+#
+# ==============================================================================
+# ATRIBUICAO E ORIGEM:
+# Configuracao do Ambiente Hierarquico (HLP) no benchmark BARN.
+# Referencias Oficiais:
+# - Xiao et al., "APPLR", IEEE RA-L / ICRA 2021.
+# - Alegre et al., "AMOR", ACM TOG / SIGGRAPH 2025.
+# ==============================================================================
 
 from isaaclab.managers import RewardTermCfg as RewTerm
 from isaaclab.utils import configclass
@@ -23,6 +24,7 @@ from .barn_env_cfg import (
     BarnMOPPOObservationsCfg,
     JackalBarnEnvCfg,
 )
+from .env_cfg import ActionsCfg
 
 
 @configclass
@@ -33,6 +35,8 @@ class BarnHLPActionsCfg:
         asset_name="robot",
         num_objectives=3,
         temperature=1.0,
+        min_safety_floor=0.0,
+        clearance_threshold=0.35,
     )
 
 
@@ -62,7 +66,7 @@ class JackalBarnHLPEnvCfg(JackalBarnEnvCfg):
 
     diff_drive_cfg: DifferentialDriveVelocityActionCfg = BarnActionsCfg().diff_drive
 
-    llp_checkpoint_path: str = "logs/rsl_rl/jackal_barn_moppo/2026-11-08_16-32-04/model_5497.pt"
+    llp_checkpoint_path: str = "/home/htrein/Desktop/rl/rl_nav/logs/rsl_rl/jackal_barn_moppo/2026-11-24_13-26-44/model_5998.pt"
     macro_decimation: int = 5
     hlp_collision_penalty: float = 2.0
     hlp_timeout_penalty: float = 2.0

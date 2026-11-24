@@ -89,10 +89,10 @@ def generate_corner_weights(
     include_edge_midpoints: bool = True,
     device: str = "cpu",
 ) -> torch.Tensor:
-    """Gera os pesos de suporte e vertices canônicos (corner weights) do simplex Delta^(K-1).
+    """Gera um conjunto fixo de pesos do simplex Delta^(K-1): vertices, pontos medios e baricentro.
 
-    Conforme Teorema 1 de Alegre et al. (2026), os corner weights contem os pontos
-    onde a perda maxima de utilidade ocorre.
+    Nao sao os corner weights de Alegre et al. (2026, Definicao 1), que dependem dos
+    vetores de valor de um conjunto de politicas.
 
     Args:
         num_objectives: Numero de objetivos K.

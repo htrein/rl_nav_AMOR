@@ -4,13 +4,18 @@ from __future__ import annotations
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-
-"""Configuracao procedural do benchmark BARN (300 mundos) no Isaac Lab.
-
-Referencias:
-- Perille et al., "Benchmarking Metric Ground Navigation", IEEE SSRR 2020.
-- Xiao et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", IEEE RA-L / ICRA 2021.
-"""
+#
+# ==============================================================================
+# ATRIBUICAO E ORIGEM:
+# Adaptacao procedural do benchmark BARN (300 mundos gerados por automatos
+# celulares) para validacao e treinamento paralelizado em GPU no Isaac Lab.
+#
+# Referencias Oficiais:
+# - Perille, D., Truong, A., Xiao, X., & Stone, P., "Benchmarking Metric Ground
+#   Navigation", IEEE SSRR 2020.
+# - Xiao, X. et al., "APPLR: Adaptive Planner Parameter Learning from
+#   Reinforcement", IEEE RA-L / ICRA 2021.
+# ==============================================================================
 
 import math
 
@@ -38,8 +43,10 @@ from rl_nav.tasks.nav.barn_loader import (
     BARN_CYLINDER_RADIUS,
     BARN_GOAL_XY,
     BARN_START_XY,
+    BARN_TEST_WORLDS,
     BARN_TRAIN_WORLDS,
     MAX_BARN_CYLINDERS,
+    NUM_BARN_WORLDS,
     PARKED_Z,
     default_parked_xy,
 )
@@ -48,6 +55,7 @@ from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg, NewtonShapeCfg
 
 from .env_cfg import (
     ActionsCfg,
+    MOPPOObservationsCfg,
     NavPhysicsCfg,
     ObservationsCfg,
     RewardsCfg,
@@ -255,8 +263,8 @@ class BarnObservationsCfg(ObservationsCfg):
         local_goal = ObsTerm(
             func=mdp.online_local_goal_in_robot_frame,
             params={
-                "min_lookahead_steps": 4,
-                "max_lookahead_steps": 10,
+                "min_lookahead_steps": 2,
+                "max_lookahead_steps": 5,
                 "clearance_low_m": 0.10,
                 "clearance_high_m": 0.40,
             },
@@ -289,11 +297,11 @@ class BarnMOPPOObservationsCfg(BarnObservationsCfg):
 class BarnRewardsCfg(RewardsCfg):
     """Termos de recompensa calibrados para passagens estreitas e contorno real do Clearpath Jackal no BARN."""
 
-    progress = RewTerm(func=mdp.local_goal_progress, weight=5.0)
-    forward_vel = RewTerm(func=mdp.local_goal_forward_velocity, weight=1.0)
+    progress = RewTerm(func=mdp.local_goal_progress, weight=8.0)
+    forward_vel = RewTerm(func=mdp.local_goal_forward_velocity, weight=1.5)
     heading_penalty = RewTerm(func=mdp.local_goal_heading_penalty, weight=-1.5)
-    target_reached = RewTerm(func=mdp.target_reached_bonus, params={"threshold": 0.35}, weight=100.0)
-    spin_penalty = RewTerm(func=mdp.angular_velocity_penalty, weight=-0.5)
+    target_reached = RewTerm(func=mdp.target_reached_bonus, params={"threshold": 0.35}, weight=150.0)
+    spin_penalty = RewTerm(func=mdp.angular_velocity_penalty, weight=-0.45)
     action_rate = RewTerm(func=mdp.action_rate_l2, weight=-0.25)
     safety_penalty = RewTerm(
         func=mdp.action_conditioned_safety_penalty,
@@ -307,10 +315,10 @@ class BarnRewardsCfg(RewardsCfg):
     )
     speed_near_obstacle_penalty = RewTerm(
         func=mdp.excess_speed_near_obstacle_penalty,
-        params={"safety_margin": 0.40, "min_safe_speed": 0.40, "max_safe_speed": 2.0, "critical_clearance": 0.05},
+        params={"safety_margin": 0.45, "min_safe_speed": 0.25, "max_safe_speed": 1.0, "critical_clearance": 0.05},
         weight=-3.0,
     )
-    alive = RewTerm(func=mdp.is_alive, weight=-0.05)
+    alive = RewTerm(func=mdp.is_alive, weight=-0.15)
 
 
 @configclass
@@ -327,7 +335,7 @@ class BarnTerminationsCfg(TerminationsCfg):
 
 @configclass
 class BarnActionsCfg(ActionsCfg):
-    """Acoes de navegacao com limites nominais do Clearpath Jackal no benchmark BARN."""
+    """Acoes de navegacao no envelope cinematico realista do Clearpath Jackal no BARN (RL puro)."""
 
     diff_drive = DifferentialDriveVelocityActionCfg(
         asset_name="robot",
@@ -336,10 +344,10 @@ class BarnActionsCfg(ActionsCfg):
         wheel_radius=0.098,
         wheel_base=0.3755,
         min_linear_velocity=-0.20,
-        max_linear_velocity=2.0,
-        max_angular_velocity=2.0,
-        max_linear_acceleration=2.5,
-        max_angular_acceleration=8.0,
+        max_linear_velocity=1.0,
+        max_angular_velocity=1.5,
+        max_linear_acceleration=1.5,
+        max_angular_acceleration=2.5,
         enable_dwa_filter=False,
         enable_recovery=False,
         recovery_stall_thresh_s=0.5,

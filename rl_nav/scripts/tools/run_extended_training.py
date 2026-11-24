@@ -153,11 +153,11 @@ def main():
             "RLNav-Jackal-BARN-MOPPO-v0",
             "--num_envs",
             str(args.llp_num_envs),
-            "--checkpoint",
-            args.llp_checkpoint,
             "--max_iterations",
             str(args.llp_iterations),
         ]
+        if args.llp_checkpoint and args.llp_checkpoint.lower() != "none":
+            cmd_llp.extend(["--checkpoint", args.llp_checkpoint])
 
         exit_code = run_command_stream(cmd_llp, cwd=rl_nav_root, env=subproc_env)
         if exit_code != 0:
@@ -204,11 +204,11 @@ def main():
             "RLNav-Jackal-BARN-HLP-v0",
             "--num_envs",
             str(args.hlp_num_envs),
-            "--checkpoint",
-            args.hlp_checkpoint,
             "--max_iterations",
             str(args.hlp_iterations),
         ]
+        if args.hlp_checkpoint and args.hlp_checkpoint.lower() != "none":
+            cmd_hlp.extend(["--checkpoint", args.hlp_checkpoint])
 
         exit_code = run_command_stream(cmd_hlp, cwd=rl_nav_root, env=subproc_env)
         if exit_code != 0:

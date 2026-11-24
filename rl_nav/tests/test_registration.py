@@ -17,8 +17,6 @@ def test_task_registrations():
     rl_tasks = {task_id: spec for task_id, spec in gym.registry.items() if "RLNav" in task_id}
     assert len(rl_tasks) >= 2, f"Expected at least 2 RLNav tasks, found: {list(rl_tasks.keys())}"
 
-    assert "RLNav-Husky-v0" in rl_tasks
-    assert "RLNav-Husky-MOPPO-v0" in rl_tasks
     assert "RLNav-Jackal-v0" in rl_tasks
     assert "RLNav-Jackal-MOPPO-v0" in rl_tasks
     assert "RLNav-Jackal-BARN-v0" in rl_tasks

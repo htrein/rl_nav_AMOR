@@ -3,13 +3,19 @@
 # All rights reserved.
 #
 # SPDX-License-Identifier: BSD-3-Clause
-
-"""Avaliador em lote paralelizado em GPU para os 300 mundos do benchmark BARN no Isaac Lab.
-
-Referencias:
-- Perille et al., "Benchmarking Metric Ground Navigation", IEEE SSRR 2020.
-- Xiao et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", IEEE RA-L / ICRA 2021.
-"""
+#
+# ==============================================================================
+# ATRIBUICAO E ORIGEM:
+# Avaliador em lote paralelizado em GPU para os 300 mundos do benchmark BARN
+# (Benchmark for Autonomous Robot Navigation - UT Austin) no NVIDIA Isaac Lab.
+#
+# Referencias Oficiais:
+# - Perille, D., Truong, A., Xiao, X., & Stone, P., "Benchmarking Metric Ground
+#   Navigation", IEEE SSRR 2020.
+# - Xiao, X. et al., "APPLR: Adaptive Planner Parameter Learning from
+#   Reinforcement", IEEE RA-L / ICRA 2021.
+# - Protocolo de avaliacao oficial: https://github.com/Daffan/the-barn-challenge
+# ==============================================================================
 
 import argparse
 import csv
@@ -39,7 +45,7 @@ parser.add_argument("--world_end", type=int, default=None, help="Sobrescreve o i
 parser.add_argument("--runs_per_world", type=int, default=1, help="Quantidade de episodios avaliados por mundo BARN")
 parser.add_argument("--preference", type=float, nargs=3, default=[0.3333, 0.3333, 0.3334], help="Vetor de preferencias w = [w0, w1, w2] para MOPPO")
 parser.add_argument("--collision_threshold", type=float, default=0.00, help="Limiar de folga minima do chassi em metros para considerar colisao (0.00 = contato fisico real)")
-parser.add_argument("--enable_dwa", action="store_true", help="Ativa a camada analitica de velocidades admissiveis (DWA) e recuperacao para ablacao.")
+parser.add_argument("--disable_dwa", action="store_true", help="Desativa a camada analitica de velocidades admissiveis (DWA).")
 parser.add_argument("--output_dir", type=str, default="logs/barn_eval", help="Diretorio para salvar relatorios CSV e JSON")
 AppLauncher.add_app_launcher_args(parser)
 
@@ -49,6 +55,7 @@ app_launcher = AppLauncher(args_cli)
 simulation_app = app_launcher.app
 
 from isaaclab.envs.manager_based_rl_env import ManagerBasedRLEnv
+from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg
 from isaaclab_rl.entrypoints.backends.train_rsl_rl import check_rsl_rl_version, handle_deprecated_rsl_rl_cfg
 from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper, create_rsl_rl_runner
 
@@ -129,13 +136,11 @@ def main() -> None:
     env_cfg.events.reset_robot.params["pose_range"] = {"x": (0.0, 0.0), "y": (0.0, 0.0), "yaw": (0.0, 0.0)}
     env_cfg.terminations.collision.params["collision_threshold"] = args_cli.collision_threshold
 
-    if args_cli.enable_dwa:
+    if args_cli.disable_dwa:
         if hasattr(env_cfg.actions, "diff_drive"):
-            env_cfg.actions.diff_drive.enable_dwa_filter = True
-            env_cfg.actions.diff_drive.enable_recovery = True
+            env_cfg.actions.diff_drive.enable_dwa_filter = False
         if hasattr(env_cfg, "diff_drive_cfg"):
-            env_cfg.diff_drive_cfg.enable_dwa_filter = True
-            env_cfg.diff_drive_cfg.enable_recovery = True
+            env_cfg.diff_drive_cfg.enable_dwa_filter = False
 
     if is_hlp:
         env = JackalBarnHLPEnv(cfg=env_cfg)
