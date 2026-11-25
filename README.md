@@ -212,19 +212,24 @@ Tarefas disponíveis:
 * `RLNav-Jackal-BARN-MOPPO-v0`: Navegação multiobjetivo com MOPPO (LLP) nos 300 mundos do BARN.
 * `RLNav-Jackal-BARN-HLP-v0`: Navegação hierárquica (HLP AMOR-Nav) com modulação dinâmica de preferências de Pareto $\mathbf{w}_t \in \Delta^2$ sobre a LLP congelada.
 
+Os comandos abaixo reproduzem a melhor política atual (rodada v6, seed 1; ver a Seção 7). Rode com `PYTHONPATH` vazio (`unset PYTHONPATH`) para não misturar pacotes de uma instalação ROS do sistema.
+
 ### 2. Treinamento da Política de Baixo Nível (LLP MOPPO)
-Treinamento multiobjetivo da LLP aprendendo a fronteira contínua de Pareto nos 250 mundos de treino do BARN:
+Treinamento multiobjetivo da LLP nos 250 mundos de treino do BARN, com $\mathbf{w} \sim \mathrm{Dirichlet}(1,1,1)$ sorteado a cada episódio:
 ```bash
-uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128
+uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128 --max_iterations 2500 --seed 1 agent.run_name=v6_s1
 ```
-Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_moppo/`.
+Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_moppo/<data>_v6_s1/`; o checkpoint usado é o último (`model_2499.pt`).
 
 ### 3. Treinamento da Política de Alto Nível (HLP AMOR-Nav)
-Treinamento da política contextual moduladora sobre a LLP congelada:
+Treinamento da HLP sobre a LLP congelada (o caminho da LLP é obrigatório):
 ```bash
-uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64
+uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 1000 --seed 1 \
+  env.llp_checkpoint_path=$(realpath logs/rsl_rl/jackal_barn_moppo/<data>_v6_s1/model_2499.pt) agent.run_name=v6_s1
 ```
-Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_hlp/`.
+Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_hlp/<data>_v6_s1/`; o checkpoint usado é `model_999.pt`.
+
+O baseline PPO mono-objetivo usa a mesma linha da LLP com `--task RLNav-Jackal-BARN-v0`.
 
 ### 4. Visualização 3D e Diagnóstico via ROS 2 Bag no BARN
 Execução interativa com interface gráfica (Kit GUI) e gravação de telemetria multi-episódio em ROS 2 bag:
@@ -239,10 +244,23 @@ uv run python scripts/tools/play_barn.py --world 200 --record-bag bags/barn_worl
 /usr/bin/python3 scripts/tools/analyze_barn_bag.py bags/barn_world_200_final --world 200 --plot-out logs/barn_world_200_final_diagnostics.png
 ```
 
-### 5. Avaliação Oficial no Benchmark BARN (50 Mundos de Teste)
+### 5. Avaliação no Benchmark BARN (50 Mundos de Teste)
+Protocolo usado em todos os resultados: 50 mundos de teste, 40 execuções por mundo, política determinística e último checkpoint.
 ```bash
-uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint checkpoints_baseline_30pct/hlp_amor_model_3497_baseline30.pt --split test --num_envs 50
+# AMOR-Nav (LLP + HLP), com log por passo de w_t, velocidades e folga:
+uv run python scripts/tools/eval_barn.py --split test --num_envs 100 --seed 1 --runs_per_world 40 \
+  --task RLNav-Jackal-BARN-HLP-v0 --checkpoint <dir_hlp>/model_999.pt --llp_checkpoint <dir_llp>/model_2499.pt \
+  --step_log --output_dir logs/barn_eval/v6_seed1/principal/hlp
+
+# LLP com w fixo (aqui o balanceado):
+uv run python scripts/tools/eval_barn.py --split test --num_envs 100 --seed 1 --runs_per_world 40 \
+  --task RLNav-Jackal-BARN-MOPPO-v0 --checkpoint <dir_llp>/model_2499.pt --preference 0.3333 0.3333 0.3334 \
+  --output_dir logs/barn_eval/v6_seed1/principal/moppo_balanceado
+
+# Tabela agregada (média e desvio entre seeds, por tercil de dificuldade):
+uv run python scripts/tools/aggregate_barn_results.py "logs/barn_eval/v6_seed*/principal/*" --output logs/barn_eval/v6_principal_resultados
 ```
+O script completo da rodada (LLP, HLP, avaliações e PPO de uma seed) é `logs/pipeline_logs/run_v6_seed.sh`; ele fica em `logs/`, que não é versionado, e seus passos são os comandos acima.
 
 ### 6. Monitoramento com TensorBoard
 ```bash
@@ -264,40 +282,52 @@ O **BARN (Benchmark for Autonomous Robot Navigation)** (Perille et al., IEEE SSR
 A política opera por padrão sob **Aprendizado por Reforço Puro**, sem acesso a coordenadas privilegiadas do mapa no ator e sem filtros pós-rede ativos por padrão:
 
 1. **Aprendizado por Reforço Hierárquico (HRL — AMOR + APPLR)**:
-   * **Política de Alto Nível (HLP — AMOR, Alegre et al., SIGGRAPH 2025)**: Executada a cada macro-passo ($0.20\text{ s}$, $5\text{ Hz}$), a rede neural da HLP processa o estado sensorial e emite diretamente o vetor de preferências de Pareto $w_t = [w_{\text{prog}}, w_{\text{seg}}, w_{\text{suav}}] \in \Delta^2$ via $\text{softmax}(z_t / \tau)$ com suavização EMA ($\alpha = 0.40$), sem qualquer intervenção heurística manual sobre os pesos.
-   * **Política de Baixo Nível (LLP — MOPPO)**: Política multiobjetivo congelada executada em micro-passos ($0.04\text{ s}$, $25\text{ Hz}$), mapeando o estado local condicionado a $w_t$ diretamente em comandos cinemáticos contínuos $(v \in [-0.20, 2.0]\text{ m/s}, \omega \in [-2.0, 2.0]\text{ rad/s})$.
+   * **Política de Alto Nível (HLP — AMOR, Alegre et al., SIGGRAPH 2025)**: Executada a cada macro-passo ($0.20\text{ s}$, $5\text{ Hz}$), a rede neural da HLP processa o estado sensorial e emite o vetor de preferências $w_t = [w_{\text{prog}}, w_{\text{seg}}, w_{\text{suav}}] \in \Delta^2$ via $\text{softmax}(z_t / \tau)$. Na rodada v6 o $w$ aplicado passa ainda por uma média móvel exponencial ($\alpha = 0{,}40$, `ema_alpha` em `mdp/actions.py`), que não vem do AMOR e está em teste (ver `docs/DIARIO_TREINOS.md`).
+   * **Política de Baixo Nível (LLP — MOPPO)**: Política multiobjetivo congelada executada em micro-passos ($0.04\text{ s}$, $25\text{ Hz}$), mapeando o estado local condicionado a $w_t$ em comandos contínuos $(v \in [0, 1{,}0]\text{ m/s}, \omega \in [-1{,}5, 1{,}5]\text{ rad/s})$, sem ré.
 2. **Planejador Online via Costmap 2D Incremental de LiDAR e Crítico Assimétrico**:
-   * **Ator (Sem Informação Privilegiada)**: Constrói incrementalmente em GPU um grid de ocupação local ($14.0\text{ m} \times 5.0\text{ m}$, resolução $0.10\text{ m}$) exclusivamente a partir dos impactos dos 720 feixes do LiDAR (`mark_hits`, `inflate`, `distance_field`, `descend`), adaptando o horizonte de lookahead ($0.40\text{ m}$ a $1.00\text{ m}$) com base nas folgas direcionais medidas pelo próprio LiDAR.
+   * **Ator (Sem Informação Privilegiada)**: Constrói em GPU um grid de ocupação local ($14.0\text{ m} \times 5.0\text{ m}$, resolução $0.10\text{ m}$) só a partir dos impactos do LiDAR (`mark_hits`, `inflate`, `distance_field`, `descend`), inflado pelo raio inscrito do footprint oficial do Jackal ($0{,}265\text{ m}$, `jackal_navigation/params/costmap_common_params.yaml`), e observa waypoints a cerca de $0{,}5$, $1{,}0$ e $1{,}5\text{ m}$ no caminho de Dijkstra, com o objetivo local a $1\text{ m}$ como no APPLR (Sec. IV-A).
    * **Crítico Assimétrico (Apenas no Treinamento — Pinto et al., RSS 2018)**: Recebe características geométricas da rota de referência do dataset exclusivamente durante a atualização de valor do PPO/MOPPO, sendo descartado na inferência.
 3. **Ablação Híbrida Opcional (`--enable_dwa` — Fox et al. 1997, Xu et al. 2021)**:
    * Para comparação experimental entre RL puro e arquiteturas híbridas com envelope de segurança determinístico, o script de avaliação disponibiliza a flag opcional `--enable_dwa` (desativada por padrão), que habilita o filtro cinemático DWA bidirecional e a recuperação de estagnação.
 
-Treinamento da política hierárquica (HLP):
+#### Melhor política atual: rodada v6, seed 1
 
-```bash
-uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 250
-```
-Avaliação oficial nos 50 mundos de teste confinados (250..299 — RL puro por padrão):
-```bash
-uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint latest --split test --num_envs 50
-```
-Avaliação com ablação híbrida (filtro DWA analítico + recuperação ativos):
-```bash
-uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --checkpoint latest --split test --num_envs 50 --enable_dwa
-```
+**Código.** Commit `5aa39be` da branch `refactor/consistencia-resultados`. Os comandos de treino e avaliação estão nas subseções 2, 3 e 5 desta seção.
 
-#### Comparativo de Métricas no Benchmark BARN (50 Mundos Oficiais de Teste: 250..299)
+**O que mudou em relação às rodadas anteriores.**
+- **Planejador:** inflado pelo raio inscrito oficial do Jackal ($0{,}265\text{ m}$). Antes era $0{,}14\text{ m}$, menos que a meia-largura do robô, e o caminho passava por frestas onde ele não cabe.
+- **HLP:** o timeout passa a ser terminal no PPO (`is_finite_horizon = True`).
 
-A tabela abaixo compara as variantes avaliadas no projeto (RL puro e ablações híbridas). Estes resultados usam a cinemática anterior ($v_{\max} = 2{,}0$ m/s, frenagem $3\times$ a aceleração).
+| Componente | Configuração |
+| :--- | :--- |
+| LLP (MOPPO) | 2500 iterações × 64 passos × 128 ambientes; $\gamma = 0{,}995$; entropia 0,001; MLP [256, 256, 128]; $\mathbf{w} \sim \mathrm{Dirichlet}(1,1,1)$ por episódio; currículo de dificuldade nos primeiros 80 000 passos por ambiente (metade do treino); `agents/moppo_cfg.py` |
+| HLP | 1000 iterações × 32 macro-passos × 64 ambientes; $\gamma = 0{,}99$; MLP [256, 128]; macro-passo de 5 micro-passos; EMA $\alpha = 0{,}40$; `agents/hlp_ppo_cfg.py`, `barn_hlp_env_cfg.py` |
+| PPO (baseline) | Mesmo ambiente, rede e orçamento da LLP, com recompensa escalar; `agents/rsl_rl_ppo_cfg.py` |
+| Mundos | 250 de treino e 50 de teste sorteados com `numpy.random.default_rng(0)` (`BARN_TEST_WORLDS` em `barn_loader.py`), como no APPLR |
+| Física | Newton/MJWarp, $dt = 0{,}01\text{ s}$, controle a 25 Hz, atrito das rodas e massa randomizados no treino |
 
-| Método | Paradigma de Navegação | Sucesso (Mundos de Teste) | Tempo Travessia APPLR | Colisões | Timeouts |
-| :--- | :--- | :---: | :---: | :---: | :---: |
-| **AMOR-Nav (RL Base Inicial)** | RL Puro (Física Realista) | 22.0% | 57.69s | 78.0% | 0.0% |
-| **AMOR-Nav + Lookahead Adaptativo** | RL Puro (Física Realista) | 26.0% | 55.47s | 74.0% | 0.0% |
-| **AMOR-Nav + Treino Estendido** | **RL Puro (Padrão do Repositório)** | **30.0%** | **51.86s** | **70.0%** | **0.0%** |
-| **AMOR-Nav + DWA Zero-Shot (`--enable_dwa`)** | Ablação Híbrida (RL + DWA) | 38.0% | 49.06s | 54.0% | 8.0% |
-| **AMOR-Nav + Retreino DWA (`--enable_dwa`)** | Ablação Híbrida (RL + DWA) | 40.0% | 47.84s | 56.0% | 4.0% |
-| **AMOR-Nav + DWA Bidirecional (`--enable_dwa`)** | Ablação Híbrida (RL + DWA + Ré) | 46.0% | 44.88s | 44.0% | 10.0% |
+Os checkpoints ficam em `logs/` e não são versionados. Para reproduzi-los, use os comandos com a mesma seed.
+
+#### Resultados no BARN (50 mundos de teste, seed 1)
+
+| Política | Execuções | Sucesso | Colisão | Timeout | T_APPLR (s) | S_BARN |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **AMOR-Nav (LLP + HLP)** | 2000 | 50,2% | 35,0% | 14,8% | 40,9 | 0,233 |
+| LLP, $\mathbf{w}$ balanceado | 2000 | 52,6% | 32,3% | 15,1% | 39,6 | 0,242 |
+| LLP, vértice velocidade | 500 | 53,8% | 35,6% | 10,6% | 38,8 | 0,250 |
+| LLP, vértice segurança | 500 | 46,4% | 28,4% | 25,2% | 43,2 | 0,212 |
+| LLP, vértice suavidade | 500 | 47,6% | 37,8% | 14,6% | 42,0 | 0,228 |
+| PPO mono-objetivo | 2000 | 10,4% | 49,4% | 40,3% | 64,1 | 0,045 |
+
+**Leitura dos resultados.**
+- **LLP contra PPO:** com o mesmo orçamento, a LLP multiobjetivo tem cerca de 5 vezes o sucesso do PPO.
+- **HLP:** ainda não supera o $\mathbf{w}$ fixo. A diferença por mundo para o balanceado é $-2{,}4 \pm 1{,}7$ pp, dentro do ruído.
+- **Comportamento de $\mathbf{w}$:** a HLP reduz o peso de segurança em passagens estreitas, o contrário da hipótese do projeto.
+- **Teto da HLP:** escolher o melhor $\mathbf{w}$ fixo para cada mundo daria cerca de 58,6%.
+
+Os resultados têm uma única seed. A análise completa está em `docs/DIARIO_TREINOS.md`.
+
+Resultados de rodadas anteriores a v6 foram removidos: não havia arquivo de avaliação correspondente e as configurações divergiam do código.
 
 **Referência da literatura.** A Tabela I de Xu et al. (APPLR, ICRA 2021, Sec. IV-B) reporta só o tempo médio de travessia, com limite de 50 s, falhas contadas como 50 s + 20 s e 40 tentativas por mundo: nos 50 mundos de teste, APPLR obteve **23,69 s** e o DWA com parâmetros padrão **26,70 s**. O paper não reporta taxa de sucesso. A comparação não é direta, porque o APPLR usa Gazebo e outro sorteio dos 50 mundos de teste. A métrica S_BARN segue a regra da 3ª edição do BARN Challenge (Xiao et al., IEEE RAM 2024; `run.py` oficial): clip em [2 T_opt, 8 T_opt], máximo 0,5.
 

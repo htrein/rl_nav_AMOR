@@ -300,4 +300,65 @@ Esse teste serve de diagnóstico, não para escolher o valor: escolher pelo test
 - **Currículo:** `CURRICULUM_STEPS` passa de 112 000 para 80 000, para continuar sendo metade do treino.
 - **Execução:** as seeds rodam em sequência via `run_v6.sh`. A primeira tentativa paralela foi abortada e os diretórios parciais foram apagados.
 
+**O que aconteceu na execução.**
+- **Atraso:** um Gazebo com rviz2 ficou aberto na mesma máquina das 12h46 até cerca de 18h30. A HLP passou de ~3,5 para ~9,7 s por iteração e o PPO para ~4,4 s, e a seed 1 só terminou às 18h45.
+- **Seeds 2 e 3:** não cabiam no prazo. A seed 2 foi iniciada em versão reduzida e depois interrompida, por decisão do usuário, para priorizar a HLP. Ficou tudo em uma seed.
+
+**Resultados da seed 1** (`rl_nav/logs/barn_eval/v6_seed1/`; 40 execuções por mundo, exceto nos vértices, que têm 10):
+
+| Política | Sucesso | Colisão | Timeout | T_APPLR (s) | S_BARN |
+|---|---|---|---|---|---|
+| HLP | 50,2% | 35,0% | 14,8% | 40,9 | 0,233 |
+| w balanceado | 52,6% | 32,3% | 15,1% | 39,6 | 0,242 |
+| Vértice velocidade | 53,8% | 35,6% | 10,6% | 38,8 | 0,250 |
+| Vértice segurança | 46,4% | 28,4% | 25,2% | 43,2 | 0,212 |
+| Vértice suavidade | 47,6% | 37,8% | 14,6% | 42,0 | 0,228 |
+| PPO | 10,4% | 49,4% | 40,3% | 64,1 | 0,045 |
+
+**Planejador.** Comparado com a v3 seed 2 (43–47% de sucesso e até 40% de timeout), o sucesso subiu e o timeout caiu: o robô deixou de parar diante de frestas. Em troca, a colisão subiu.
+
+**LLP contra PPO.** Com o mesmo orçamento, a LLP tem cerca de 5 vezes o sucesso do PPO.
+
+**HLP contra w balanceado.** A diferença média por mundo é −2,4 ± 1,7 pp (erro padrão, 50 mundos). A HLP fica abaixo do balanceado em 7 mundos e acima em 2, por mais de 10 pp. Não há ganho mensurável.
+
+Sucesso por tercil de dificuldade:
+
+| Tercil | HLP | w balanceado |
+|---|---|---|
+| Fácil | 70,5% | 69,7% |
+| Médio | 45,0% | 47,8% |
+| Difícil | 37,8% | 42,6% |
+
+**Margem para a HLP.**
+- O resultado por mundo é quase determinístico: com a HLP, 17 mundos falham sempre e 16 têm sempre sucesso.
+- Escolher o melhor w fixo para cada mundo daria 58,6%. É um valor otimista, porque os vértices têm só 10 execuções por mundo.
+
+**Comportamento de w.** Peso médio de segurança (w₁) por faixa de folga:
+
+| Folga | w₁ |
+|---|---|
+| < 0,10 m | 0,14 |
+| 0,10–0,20 m | 0,19 |
+| 0,20–0,40 m | 0,36 |
+| > 0,40 m | 0,35 |
+
+A HLP reduz a segurança em passagens estreitas, o contrário da hipótese do projeto.
+
+**Curvas de treino** (só do treino, sem olhar o teste):
+- **LLP:** a colisão continua caindo depois que o currículo termina (0,39 na iteração 1250, 0,25 na 2500); não saturou.
+- **PPO:** estável a partir de ~1250 iterações.
+- **HLP:** recompensa plana do início ao fim (1,02–1,14).
+
+## Experimento HLP sem EMA: iniciado em 2026-11-25, 18h50, sobre a LLP v6 seed 1
+
+**Hipótese.** O w aplicado era uma média móvel exponencial (`ema_alpha = 0.40`) do w emitido pela HLP. Esse filtro não tem fonte no AMOR. Com ele, cada decisão pesa só 40% e chega atrasada, o que enfraquece a reação ao contexto e a atribuição de crédito no PPO.
+
+**Variantes**, cada uma com 300 iterações (a curva da HLP v6 já estava plana nesse ponto) e avaliação com o protocolo da v6:
+- **A:** `ema_alpha = 1.0`, ou seja, sem filtro.
+- **B:** sem filtro e com `init_std = 1.0`, o padrão do RSL-RL, no lugar de 0,6, para explorar w mais extremos.
+
+Script em `rl_nav/logs/pipeline_logs/run_hlp_exp.sh`. Saída em `rl_nav/logs/barn_eval/hlp_exp/`.
+
+**Critério:** sucesso acima do w balanceado (52,6%) e w₁ crescendo nas passagens estreitas.
+
 **Resultados.** A preencher.
