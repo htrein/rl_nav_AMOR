@@ -16,6 +16,7 @@ from rl_nav.tasks.nav.mdp.clearance import (
     compute_lidar_clearance_to_footprint,
 )
 from rl_nav.tasks.nav.mdp.observations import (
+    JACKAL_NAV_INSCRIBED_RADIUS_M,
     online_local_goal_in_robot_frame,
     privileged_reference_path_critic_features,
 )
@@ -98,6 +99,22 @@ def test_planner_distance_field_and_descend():
     waypoint_cells = descend(dist, start_cells, num_steps=8)
     assert waypoint_cells[0, 0].item() > start_cells[0, 0].item()
 
+
+
+def test_planner_does_not_route_through_gap_narrower_than_robot():
+    """Com inflacao abaixo da meia-largura do Jackal o caminho passava por frestas onde o robo nao cabe
+    e a LLP parava diante delas ate o timeout (mundo 0 do BARN)."""
+    assert JACKAL_NAV_INSCRIBED_RADIUS_M >= JACKAL_HALF_WIDTH_M
+    h, w, res = 40, 40, 0.05
+    # Parede na linha 20 com uma fresta de 0.40 m, menor que a largura do Jackal (0.43 m).
+    occ = torch.zeros((1, h, w), dtype=torch.bool)
+    occ[0, 20, :] = True
+    occ[0, 20, 16:24] = False
+    goal = torch.tensor([[35, 20]])
+    start = torch.tensor([[5, 20]])
+    lethal = inflate(occ, radius_m=JACKAL_NAV_INSCRIBED_RADIUS_M, resolution_m=res)
+    dist = distance_field(lethal, goal, resolution_m=res, start_cells=start)
+    assert math.isinf(dist[0, 5, 20].item())
 
 def test_footprint_clearance_sdf_jackal():
     """Valida o calculo analitico de folga (SDF) com a carcaça retangular do Clearpath Jackal."""

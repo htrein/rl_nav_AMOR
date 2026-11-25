@@ -16,6 +16,11 @@ if TYPE_CHECKING:
     from isaaclab.envs import ManagerBasedRLEnv
     from isaaclab.sensors import RayCaster
 
+# Raio inscrito do footprint de navegacao oficial do Jackal (jackal/jackal, jackal_navigation/params/
+# costmap_common_params.yaml): meia-largura 0.165 m + footprint_padding 0.1 m. No costmap_2d do ROS, celulas
+# a menos do raio inscrito de um obstaculo sao colisao certa e nao podem estar no caminho do centro do robo.
+JACKAL_NAV_INSCRIBED_RADIUS_M = 0.265
+
 
 def target_position_in_robot_frame(
     env: ManagerBasedRLEnv,
@@ -56,7 +61,7 @@ def lidar_distances(
     """Leituras de distância dos raios do LiDAR, normalizadas para [0, 1].
 
     Quando subtract_footprint=True, converte cada alcance radial r_i na folga euclidiana
-    ate a borda retangular do chassi (Zhang et al., DRL-DCLP, IEEE RA-L 2025).
+    ate a borda retangular do chassi.
     """
     sensor: RayCaster = env.scene.sensors[sensor_cfg.name]
     ray_hits = sensor.data.ray_hits_w.torch if hasattr(sensor.data.ray_hits_w, "torch") else sensor.data.ray_hits_w
@@ -140,7 +145,7 @@ def online_local_goal_in_robot_frame(
     origin_xy: tuple[float, float] = (-2.5, -7.0),
     grid_size: tuple[int, int] = (140, 50),
     resolution_m: float = 0.10,
-    inflation_radius_m: float = 0.14,
+    inflation_radius_m: float = JACKAL_NAV_INSCRIBED_RADIUS_M,
     horizon_steps: tuple[int, ...] = (5, 10, 15),
     reward_waypoint_index: int = 1,
     replan_period_steps: int = 5,

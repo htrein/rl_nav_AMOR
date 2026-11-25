@@ -13,8 +13,8 @@ from __future__ import annotations
 # Referencias Oficiais:
 # - Perille, D., Truong, A., Xiao, X., & Stone, P., "Benchmarking Metric Ground
 #   Navigation", IEEE SSRR 2020.
-# - Xiao, X. et al., "APPLR: Adaptive Planner Parameter Learning from
-#   Reinforcement", IEEE RA-L / ICRA 2021.
+# - Xu, Z. et al., "APPLR: Adaptive Planner Parameter Learning from
+#   Reinforcement", IEEE ICRA 2021.
 # ==============================================================================
 
 import math
@@ -64,8 +64,8 @@ from .env_cfg import (
 from .jackal_cfg import JACKAL_CFG
 
 
-# Metade do treino da LLP (3500 iteracoes x 64 passos por ambiente) com currículo de dificuldade.
-CURRICULUM_STEPS = 112_000
+# Metade do treino da LLP (2500 iteracoes x 64 passos por ambiente) com currículo de dificuldade.
+CURRICULUM_STEPS = 80_000
 WHEEL_FRICTION_RANGE = (0.5, 1.25)
 PAYLOAD_MASS_RANGE_KG = (0.0, 5.0)
 

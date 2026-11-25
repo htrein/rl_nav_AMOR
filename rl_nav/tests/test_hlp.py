@@ -139,6 +139,12 @@ def test_hlp_env_cfg_structure():
     assert cfg.diff_drive_cfg.wheel_left_joint_name == ".*left_wheel.*"
 
 
+def test_hlp_timeout_is_terminal_for_ppo():
+    """Com horizonte infinito o wrapper envia time_outs e o PPO soma gamma * V(s) ao timeout,
+    que ja recebe penalidade e Phi = 0; o timeout fica mais barato que a colisao."""
+    assert JackalBarnHLPEnvCfg().is_finite_horizon
+
+
 def test_hlp_preference_action_ema_smoothing():
     class DummyScene:
         def __getitem__(self, key):

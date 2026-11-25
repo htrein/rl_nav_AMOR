@@ -34,7 +34,7 @@ def load_run(run_dir: str) -> dict:
     with open(os.path.join(run_dir, "barn_summary.json")) as f:
         summary = json.load(f)
     row = {
-        "tarefa": summary["task"].replace("RLNav-Jackal-BARN-", "").replace("-v0", "") or "PPO",
+        "tarefa": summary["task"].removesuffix("-v0").removeprefix("RLNav-Jackal-BARN").lstrip("-") or "PPO",
         "dwa": summary["enable_dwa"],
         "preferencia": tuple(round(x, 2) for x in summary["preference"]) if summary.get("preference") else None,
         "atrito": summary.get("wheel_friction"),
