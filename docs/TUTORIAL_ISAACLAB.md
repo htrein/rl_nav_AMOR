@@ -199,7 +199,7 @@ uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128 --logger 
 ---
 
 ### Benchmark BARN no Isaac Lab (300 Mundos em GPU — Clearpath Jackal)
-O benchmark **BARN (Benchmark for Autonomous Robot Navigation)** da UT Austin (Perille et al., IEEE SSRR 2020; Xiao et al., IEEE RA-L 2021) é instanciado proceduralmente em GPU a partir dos arquivos `grid_0..299.npy` e `path_0..299.npy` (armazenados em `rl_nav/assets/data/barn/BARN_dataset/`), sem necessidade do Gazebo:
+O benchmark **BARN (Benchmark for Autonomous Robot Navigation)** da UT Austin (Perille et al., IEEE SSRR 2020; Xu et al., IEEE ICRA 2021) é instanciado proceduralmente em GPU a partir dos arquivos `grid_0..299.npy` e `path_0..299.npy` (armazenados em `rl_nav/assets/data/barn/BARN_dataset/`), sem necessidade do Gazebo:
 * **Fidelidade Geométrica (Escala $1.0\times$ Jackal)**: Cada célula ocupada corresponde a um cilindro de raio $R = 0.075\text{ m}$ espaçado em $0.15\text{ m}$ ($30 \times 30$ células $= 4.5\text{ m} \times 4.5\text{ m}$). Cilindros internos cercados pelas 8 células vizinhas são filtrados (`is_interior_surrounded`), resultando em um pool máximo de `MAX_BARN_CYLINDERS = 209` colisores cilíndricos estáticos por ambiente (`AssetBaseCfg`, sem adicionar graus de liberdade extras `nv` à matriz de massa do MuJoCo).
 * **Reset Vetorizado em GPU (`mdp.reset_barn_world`)**: Em cada fim de episódio, os cilindros ativos do mundo sorteado (ou fixado via `env.fixed_barn_world_ids`) têm suas transformações atualizadas em lote em `model.shape_transform` ($(x, y, z = 0.51\text{ m})$), enquanto os cilindros excedentes permanecem estacionados fora do alcance do LiDAR em $z = 5.0\text{ m}$.
 * **Divisão de Mundos (APPLR / Xu et al., ICRA 2021)**:
@@ -406,7 +406,7 @@ uv run python scripts/tools/eval_barn.py --task RLNav-Jackal-BARN-HLP-v0 --check
 * **50 Mundos de Teste Confinados (250..299)**:
   * Sem antecipação de gargalo: **22.0% de sucesso**, tempo APPLR **57.69s**.
   * Com antecipação de gargalos (Opção C): **26.0% de sucesso**, tempo APPLR **55.47s**.
-  * **Com Treinamento Estendido (Caminho B)**: **30.0% de sucesso**, tempo penalizado APPLR **51.86s**. Para referência, Xu et al. (ICRA 2021, Tabela I) reportam tempo médio de travessia de 23,69 s (APPLR) e 26,70 s (DWA padrão) em outra divisão aleatória de 50 mundos de teste, sem taxa de sucesso.
+  * **Com Treinamento Estendido (Caminho B)**: **30.0% de sucesso**, tempo penalizado APPLR **51.86s**.
 * **Mundo Desafiador 200 (10 episódios de teste)**: **70.0% a 90.0% de sucesso**, tempo APPLR de **17.92s a 25.56s**, tempo médio de conclusão de **5.80s**.
 * **Consistência Dinâmica**: Derrapagem lateral $|v_y|$ contida em $\le 0.045\text{ m/s}$ e desaceleração controlada sob $a_{\max} = 2.5\text{ m/s}^2$ sem travamento de rodas.
 

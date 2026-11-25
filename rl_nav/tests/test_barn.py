@@ -65,7 +65,7 @@ def test_resolve_barn_dataset_missing_raises():
 
 
 def test_barn_navigation_metric_formula():
-    """Valida a formula oficial S_BARN do ICRA BARN Challenge (run.py)."""
+    """Valida a formula S_BARN da 3a edicao do BARN Challenge (run.py oficial)."""
     # L* = 10.0m, v_max = 2.0 m/s -> T_opt = 5.0s; faixa clipada [10.0s, 40.0s]
     assert np.isclose(compute_barn_navigation_metric(True, 8.0, 10.0), 0.50)
     assert np.isclose(compute_barn_navigation_metric(True, 20.0, 10.0), 0.25)
@@ -213,7 +213,7 @@ def test_lidar_distances_capping_and_step():
 
 
 def test_lidar_distances_subtract_footprint():
-    """Valida a conversao de raios do LiDAR para folga ate a borda retangular do chassi (Zhang et al., RA-L 2025)."""
+    """Valida a conversao de raios do LiDAR para folga ate a borda retangular do chassi."""
     from rl_nav.tasks.nav.mdp.observations import lidar_distances
 
     env = MagicMock()

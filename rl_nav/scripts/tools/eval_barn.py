@@ -12,8 +12,8 @@
 # Referencias Oficiais:
 # - Perille, D., Truong, A., Xiao, X., & Stone, P., "Benchmarking Metric Ground
 #   Navigation", IEEE SSRR 2020.
-# - Xiao, X. et al., "APPLR: Adaptive Planner Parameter Learning from
-#   Reinforcement", IEEE RA-L / ICRA 2021.
+# - Xu, Z. et al., "APPLR: Adaptive Planner Parameter Learning from
+#   Reinforcement", IEEE ICRA 2021.
 # - Protocolo de avaliacao oficial: https://github.com/Daffan/the-barn-challenge
 # ==============================================================================
 

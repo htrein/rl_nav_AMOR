@@ -9,7 +9,7 @@ from __future__ import annotations
 
 Referencias:
 - Alegre et al., "AMOR", ACM TOG / SIGGRAPH 2025.
-- Xiao et al., "APPLR", IEEE RA-L / ICRA 2021.
+- Xu et al., "APPLR", IEEE ICRA 2021.
 """
 
 import math

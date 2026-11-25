@@ -16,10 +16,10 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
 | **Modelo 3D do Robô Jackal** | **Clearpath Robotics Inc.** | BSD-3-Clause | Asset oficial Isaac Sim com sensor LiDAR integrado |
 | **Módulos de Observação e Sensores** | **Desenvolvimento Próprio** | BSD-3-Clause | Transformações de quaternion e feixes de LiDAR 2D |
 | **Algoritmo Multiobjetivo (MOPPO)** | **Disney Research (AMOR) / Yang et al.** | Literatura (SIGGRAPH 2025 / NeurIPS 2019) | Implementação em `rl_nav/src/rl_nav/algorithms/moppo/` |
-| **Amostragem no Simplex de Pareto** | **Alegre et al. (`morl-baselines`)** | Literatura (JAIR 2023) | Amostragem estocástica de Dirichlet $\mathbf{w} \sim \text{Dir}(\boldsymbol{\alpha})$ |
-| **Benchmark BARN (300 Mundos)** | **UT Austin (`BARN_dataset` / `the-barn-challenge`)** | Literatura Aberta (IEEE SSRR 2020 / RA-L 2021) | Adaptação procedural em GPU (`barn_loader.py`, `barn_env_cfg.py`, `eval_barn.py`) |
+| **Amostragem no Simplex de Pareto** | **Alegre et al. (AMOR)** | Literatura (SIGGRAPH 2025) | Amostragem estocástica de Dirichlet $\mathbf{w} \sim \text{Dir}(\boldsymbol{\alpha})$ |
+| **Benchmark BARN (300 Mundos)** | **UT Austin (`BARN_dataset` / `the-barn-challenge`)** | Literatura Aberta (IEEE SSRR 2020; IEEE ICRA 2021) | Adaptação procedural em GPU (`barn_loader.py`, `barn_env_cfg.py`, `eval_barn.py`) |
 | **Política Hierárquica (HLP - AMOR + APPLR)** | **Disney Research (AMOR) / UT Austin (APPLR)** | Literatura (SIGGRAPH 2025 / ICRA 2021) | Implementação em `barn_hlp_env.py`, `barn_hlp_env_cfg.py`, `hlp_ppo_cfg.py` |
-| **Planejador Global A* com Custo Inflacionado e Replanejamento 1 Hz** | **ROS Navigation Stack (`move_base`) / APPLR (Xiao et al., ICRA 2021)** | BSD-3-Clause / Literatura | Implementação em `planner.py`, `barn_loader.py` e `observations.py` |
+| **Planejador Global A* com Custo Inflacionado e Replanejamento 1 Hz** | **ROS Navigation Stack (`move_base`) / APPLR (Xu et al., ICRA 2021)** | BSD-3-Clause / Literatura | Implementação em `planner.py`, `barn_loader.py` e `observations.py` |
 | **Métricas MORL (EU, MUL)** | **Alegre et al.** | Literatura (JAAMAS 2026) | `rl_nav/src/rl_nav/utils/morl_metrics.py` |
 | **Amostragem discreta do simplex e penalidade LCB nas vantagens** | Inspirado em Alegre et al. (JAAMAS 2026) | Contribuição própria | `events.py` (`corner_weights`) e `moppo.py` (`use_ugpi_lcb`); divergências na Seção O |
 
@@ -38,13 +38,13 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
 
 ### B. Termos Analíticos de Recompensa (MDP)
 * **Arquivo**: `rl_nav/src/rl_nav/tasks/nav/mdp/rewards.py`.
-* **Origem Teórica**: Literatura do Robotic Systems Lab (ETH Zurich) sobre locomoção e navegação autônoma em robôs móveis (Miki et al., *Science Robotics*, 2022).
-* **Componentes Adaptados da ETH Zurich**:
+* **Origem Teórica**: Formulação própria dos termos, seguindo o padrão de termos de recompensa do Isaac Lab / RSL (`RewTerm`).
+* **Componentes**:
   1. `progress_toward_target`: Projeção vetorial da velocidade na direção do alvo relativo.
   2. `heading_alignment_penalty`: Penalidade de desalinhamento angular relativo ($1 - \cos\theta$).
   3. `angular_velocity_penalty`: Penalidade de velocidade angular no eixo de guinada ($\omega_z^2$).
   4. `obstacle_safety_penalty`: Penalidade por aproximação de obstáculos detectados via LiDAR.
-  5. `speed_near_obstacle_penalty`: Penalidade de velocidade frontal excessiva em proximidade a obstáculos (Fox et al., *IEEE RAM* 1997; ISO 3691-4).
+  5. `speed_near_obstacle_penalty`: Penalidade de velocidade frontal excessiva em proximidade a obstáculos (formulação própria, inspirada nas velocidades admissíveis do DWA, Fox et al., *IEEE RAM* 1997).
   6. `action_conditioned_safety_penalty` (BARN): penaliza somente o aumento do risco de folga causado pela ação comandada. A pegada retangular do Jackal é integrada ao longo do arco $(v, \omega)$ em um horizonte curto e comparada com a folga na pose atual, seguindo o princípio de velocidades admissíveis do *Dynamic Window Approach* (Fox, Burgard & Thrun, *IEEE Robotics & Automation Magazine*, 1997). Não depende da desaceleração de frenagem $a_b$ do controlador oficial da Clearpath.
 * **Implementação**: Código implementado em tensores PyTorch sob os gerentes do Isaac Lab (`RewardTermCfg`).
 
@@ -65,7 +65,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
 * **Origem e Fontes Oficiais**:
   * **Fabricante (Clearpath Robotics)**: Especificações técnicas oficiais do Jackal UGV (raio de roda $r = 0.098\text{ m}$, bitola / *track* $W = 0.3755\text{ m}$, entre-eixos $L = 0.262\text{ m}$, massa nominal $\approx 17\text{ kg}$).
   * **NVIDIA Omniverse / Isaac Sim**: Asset oficial de articulação com sensor LiDAR SICK LMS1xx integrado (`/jackal/base_link/sick_lms1xx_lidar_frame`).
-  * **Literatura BARN / APPLR**: Perille et al., "BARN: A Benchmark for Autonomous Robot Navigation", IEEE RA-L 2021; Xiao et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", IEEE RA-L / ICRA 2021.
+  * **Literatura BARN / APPLR**: Perille et al., "Benchmarking Metric Ground Navigation", IEEE SSRR 2020; Xu et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", IEEE ICRA 2021.
 
 ---
 
@@ -118,7 +118,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
     * Integração nativa com a CLI oficial do Isaac Lab (`isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0`).
 * **Fundamentação Teórica e Literatura Científica**:
   1. **Disney Research / SIGGRAPH 2025**:
-     * Referência: Alegre, L. N., et al., "AMOR: Adapting Multi-Objective Reinforcement Learning for Character Animation and Locomotion", *ACM Transactions on Graphics (TOG)*, Proceedings of ACM SIGGRAPH 2025.
+     * Referência: Alegre, L. N., Serifi, A., Grandia, R., Müller, D., Knoop, E., Bächer, M., "AMOR: Adaptive Character Control through Multi-Objective Reinforcement Learning", *SIGGRAPH Conference Papers '25*, 2025, doi:10.1145/3721238.3730656.
      * Equações e Formulação: Seção 4 ("Algorithmic Extensions - MOPPO"), Equações (4) e (5):
        * Política condicionada à preferência: $\pi(a_t \mid s_t, \mathbf{w})$.
        * Crítico vetorial multi-cabeça: $\mathbf{V}^\pi(s, \mathbf{w}) = \mathbb{E}_\pi \left[ \sum_{t \ge 0} \gamma^t \mathbf{r}_t \right] \in \mathbb{R}^K$.
@@ -131,8 +131,8 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   2. **Convergência de Crítico Vetorial Contínuo (NeurIPS 2019)**:
      * Referência: Yang, R., Sun, X., & Narasimhan, K., "A Generalized Algorithm for Multi-Objective Reinforcement Learning and Policy Adaptation", *Advances in Neural Information Processing Systems (NeurIPS 2019)*, Vol. 32.
      * Teorema: Regressão simultânea do erro quadrático médio multiobjetivo $\mathcal{L}_{\text{critic}} = \frac{1}{K} \sum_{k=1}^K (V_k(s, \mathbf{w}) - R_k)^2$ converge para a superfície de valor ótima sobre a variedade contínua de preferências $\mathbf{w}$.
-  3. **Benchmark e Protocolo MORL (JAIR 2023)**:
-     * Referência: Alegre, L. N., Felten, F., Bazzan, A. L., & Silva, F. L., "MORL-Baselines: Procedural Multi-Objective Reinforcement Learning Baselines", *Journal of Artificial Intelligence Research (JAIR)*, 2023.
+  3. **Benchmark e Protocolo MORL (NeurIPS 2023)**:
+     * Referência: Felten, F., Alegre, L. N., Nowé, A., Bazzan, A. L. C., Talbi, E.-G., Danoy, G., & da Silva, B. C., "A Toolkit for Reliable Benchmarking and Research in Multi-Objective Reinforcement Learning", *Advances in Neural Information Processing Systems (NeurIPS) 36*, 2023, pp. 23671-23700 (biblioteca `morl-baselines`).
      * Diretriz: Padronização de buffers de transições multiobjetivo e registro separado de retornos episódicos por objetivo.
   4. **Fundamentação em GPI, Incerteza Epistêmica e MOTD3 (JAAMAS 2026)**:
      * Referência: Alegre, L. N., Bazzan, A. L. C., Roijers, D. M., Nowé, A., & Silva, B. C., "Generalized policy improvement for efficient and robust multi-objective reinforcement learning", *Autonomous Agents and Multi-Agent Systems*, 40(12), 2026. https://doi.org/10.1007/s10458-026-09736-w
@@ -141,7 +141,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * **Objetivo 1 ($R_{\text{progress}}$ — Progresso e Navegação)**:
     Soma ponderada dos termos `progress_toward_target`, `forward_velocity_reward`, `target_reached_bonus` e `is_alive`.
   * **Objetivo 2 ($R_{\text{safety}}$ — Segurança e Alinhamento)**:
-    Nos ambientes base, soma ponderada de `obstacle_safety_penalty`, `speed_near_obstacle_penalty` (DWA / ISO 3691-4), `collision_penalty`, `heading_alignment_penalty` e `angular_velocity_penalty`. No BARN, `action_conditioned_safety_penalty` substitui os dois primeiros termos.
+    Nos ambientes base, soma ponderada de `obstacle_safety_penalty`, `speed_near_obstacle_penalty`, `collision_penalty`, `heading_alignment_penalty` e `angular_velocity_penalty`. No BARN, `action_conditioned_safety_penalty` substitui os dois primeiros termos.
   * **Objetivo 3 ($R_{\text{smooth}}$ — Suavidade de Controle)**:
     Termo de penalidade por variação de ação `action_rate_l2` ($\|\mathbf{a}_t - \mathbf{a}_{t-1}\|^2$).
 * **Mapeamento Efetivo no BARN** (`BARN_OBJECTIVE_TERM_MAPPING` em `moppo_cfg.py`):
@@ -155,7 +155,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
 ### J. Cenário de Navegação Realista: Corredor Confinado com Gargalo e Praça Aberta
 * **Arquivos**:
   * `rl_nav/src/rl_nav/tasks/nav/config/jackal/env_cfg.py` (`NavSceneCfg`, `EventCfg`, `JackalNavEnvCfg`, `JackalNavMOPPOEnvCfg`).
-* **Origem**: Desenvolvimento Próprio, com embasamento nas normas de segurança para AGVs (ISO 3691-4:2023) e benchmarks de navegação em robótica móvel (Arena-Bench / DWA Fox et al., 1997).
+* **Origem**: Desenvolvimento próprio, inspirado nas velocidades admissíveis do DWA (Fox et al., 1997).
 * **Descrição**:
   * Ambiente composto por corredor delimitado por paredes físicas colidíveis de $2.6\text{ m}$ de largura livre e área aberta adjacente para dispersão.
   * 4 obstáculos cilíndricos com propriedades cinemáticas USD, randomizados proceduralmente em cada reinicialização (`reset_obstacle_1` a `reset_obstacle_4`), formando um gargalo duplo no meio do corredor e dispersão na saída.
@@ -174,8 +174,8 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
      * Referência: Perille, D., Truong, A., Xiao, X., & Stone, P., "Benchmarking Metric Ground Navigation", *IEEE International Symposium on Safety, Security, and Rescue Robotics (SSRR)*, 2020.
      * Repositório Oficial de Geração: `https://github.com/dperille/jackal-map-creation` (`gen_world_ca.py`, `world_writer.py`).
      * Fidelidade Geométrica: O carregador reproduz exatamente a transformação matricial de `WorldWriter` ($R = 0.075\text{ m}$, espaçamento de célula $0.15\text{ m}$, parede de contenção de $5.0\text{ m}$), aplicando translação rígida $(\Delta x = +2.25\text{ m}, \Delta y = -6.50\text{ m})$ para centralizar a arena no referencial de cada ambiente do Isaac Lab (partida em $(0.0, -3.50\text{ m}, \psi = \pi/2)$ e alvo em $(0.0, +6.50\text{ m})$).
-  2. **Protocolo e Métrica Oficial do ICRA BARN Challenge / APPLR (IEEE RA-L 2021 / ICRA 2021)**:
-     * Referência: Xiao, X. et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", *IEEE Robotics and Automation Letters (RA-L)* / *ICRA 2021*; Repositório oficial `https://github.com/Daffan/the-barn-challenge` (`run.py`).
+  2. **Protocolo e Métrica Oficial do ICRA BARN Challenge / APPLR (IEEE ICRA 2021)**:
+     * Referência: Xu, Z. et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", *IEEE ICRA 2021*, pp. 6086-6092; Repositório oficial `https://github.com/Daffan/the-barn-challenge` (`run.py`).
      * Divisão Experimental: 250 mundos para treino (`0..249`) e 50 mundos não vistos para teste (`250..299`).
      * Tempo de Travessia Penalizado ($T_{\text{APPLR}}$):
        $$T_{\text{APPLR}} = \begin{cases} T_{\text{atual}}, & \text{se sucesso} \\ 50\text{ s} + 20\text{ s} = 70\text{ s}, & \text{se falha (colisão ou timeout)} \end{cases}$$
@@ -222,11 +222,11 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * `rl_nav/src/rl_nav/tasks/nav/config/jackal/agents/rsl_rl_ppo_cfg.py` (`JackalBarnPPORunnerCfg.obs_groups = {"actor": ["policy"], "critic": ["policy", "critic"]}`).
 * **Fundamentação Teórica e Fontes Oficiais**:
   1. **Planejador Online sem Mapa Privilegiado (ROS costmap_2d / APPLR)**:
-     * Referência: Xiao, X. et al., "APPLR", ICRA 2021; ROS Navigation Stack (`costmap_2d`, `navfn` / `global_planner`).
+     * Referência: Xu, Z. et al., "APPLR", ICRA 2021; ROS Navigation Stack (`costmap_2d`, `navfn` / `global_planner`).
      * O ator não recebe o caminho global ótimo do dataset. Em vez disso, constrói incrementalmente um grid de ocupação local $14.0\text{ m} \times 5.0\text{ m}$ (resolução $0.10\text{ m}$) a partir das leituras atuais do LiDAR.
      * Os obstáculos são inflados pelo raio inscrito do Jackal ($r = 0.22\text{ m}$).
      * O campo de distâncias Dijkstra gera a descida de gradiente rumo ao objetivo global. Em passagens estreitas (< 0,30 m de folga), o lookahead de descida é adaptado dinamicamente de 1,0 m para 0,35 m - 0,40 m (`descend` em GPU com tensor de limites per-env), evitando que o waypoint seja gerado atrás de esquinas em corredores de 45 cm e prevenindo o corte prematuro de quinas.
-  2. **Crítico Assimétrico com Informação Privilegiada (RSS 2018 / CoRL 2020)**:
+  2. **Crítico Assimétrico com Informação Privilegiada (RSS 2018)**:
      * Referência: Pinto, L., Andrychowicz, M., Welinder, P., Zaremba, W., & Abbeel, P., "Asymmetric Actor Critic for Image-Based Robot Learning", *Robotics: Science and Systems (RSS)*, 2018.
      * Durante o treinamento, o crítico recebe as features privilegiadas derivadas da rota $A^*$ de referência do dataset (`remaining_distance`, vetor tangente da rota e desvio lateral), reduzindo a variância da função de valor através dos 250 mundos de treino.
      * Durante a avaliação e no robô real, apenas o ator é executado, preservando a justiça experimental e garantindo ausência total de informação privilegiada.
@@ -242,13 +242,13 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * `rl_nav/src/rl_nav/tasks/nav/config/jackal/agents/hlp_ppo_cfg.py` (`JackalBarnHLPPPORunnerCfg`): Configuração PPO para a HLP com MLP $[256, 128]$.
 * **Fundamentação Teórica e Fontes Oficiais**:
   1. **AMOR — Adaptação Dinâmica de Preferências de Pareto (ACM TOG / SIGGRAPH 2025)**:
-     * Referência: Alegre, L. N. et al., "AMOR: Adapting Multi-Objective Reinforcement Learning for Character Animation and Locomotion", *ACM Transactions on Graphics*, 2025.
+     * Referência: Alegre, L. N. et al., "AMOR: Adaptive Character Control through Multi-Objective Reinforcement Learning", *SIGGRAPH Conference Papers '25*, 2025.
      * Formulação: A política de alto nível $\pi_{\text{HLP}}(\mathbf{w} \mid s^{\text{high}})$ atua em uma escala temporal mais lenta (macro-steps $\Delta t_{\text{macro}} = K \Delta t_{\text{micro}} = 0.20\text{ s}$) e seleciona dinamicamente a preferência $\mathbf{w}_t \in \Delta^{K-1}$ que parametriza a política de baixo nível $\pi_{\text{LLP}}(a_t \mid s_t, \mathbf{w}_t)$, sem pisos analíticos manuais sobre o simplex.
-  2. **APPLR — Otimização de Parâmetros de Navegação em Ambientes Confinados (IEEE RA-L / ICRA 2021)**:
-     * Referência: Xiao, X. et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", *IEEE Robotics and Automation Letters* / *ICRA 2021*.
+  2. **APPLR — Otimização de Parâmetros de Navegação em Ambientes Confinados (IEEE ICRA 2021)**:
+     * Referência: Xu, Z. et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", *IEEE Robotics and Automation Letters* / *ICRA 2021*.
      * A HLP não herda a soma densa de recompensas da LLP: o único termo gerenciado pelo `RewardManager` é o shaping por potencial. Os desfechos terminais são aplicados diretamente em `JackalBarnHLPEnv`, sem a multiplicação por $dt$ do gerenciador:
        $$R_{\text{HLP}} = \underbrace{\sum_{k=0}^{K-1} \Delta\Phi_k}_{\text{shaping}} + \mathbb{I}_{\text{sucesso}} \cdot S_{\text{BARN}} - C_{\text{collision}}\mathbb{I}_{\text{colisão}} - C_{\text{timeout}}\mathbb{I}_{\text{timeout}}$$
-       onde $S_{\text{BARN}} = T_{\text{opt}} / \mathrm{clip}(T_{\text{atual}}, 2T_{\text{opt}}, 8T_{\text{opt}})$ é a métrica oficial do ICRA BARN Challenge, $C_{\text{collision}} = C_{\text{timeout}} = 2.0$ e $\gamma_{\text{HLP}} = 0.99$ por macro-passo.
+       onde $S_{\text{BARN}} = T_{\text{opt}} / \mathrm{clip}(T_{\text{atual}}, 2T_{\text{opt}}, 8T_{\text{opt}})$ é a métrica do BARN Challenge na regra da 3ª edição (Xiao et al., *IEEE Robotics & Automation Magazine* 31(3):197-204, 2024; `run.py` oficial de `Daffan/the-barn-challenge`), $C_{\text{collision}} = C_{\text{timeout}} = 2.0$ e $\gamma_{\text{HLP}} = 0.99$ por macro-passo.
   3. **Shaping por Potencial (Ng, Harada & Russell, ICML 1999)**:
      * Referência: Ng, A. Y., Harada, D., & Russell, S., "Policy Invariance Under Reward Transformations: Theory and Application to Reward Shaping", *International Conference on Machine Learning (ICML)*, 1999.
      * Potencial $\Phi(s) = -d_{\text{restante}}(s)$ obtido da rota $A^*$ do BARN (usada exclusivamente na função de recompensa e crítico durante o treinamento). A recompensa de shaping é $F(s, s') = \gamma\Phi(s') - \Phi(s)$, que preserva a política ótima.
@@ -279,9 +279,9 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * `rl_nav/src/rl_nav/tasks/nav/mdp/observations.py` (`lidar_distances`).
   * `rl_nav/src/rl_nav/tasks/nav/mdp/clearance.py` (`compute_directional_clearances`).
 * **Fundamentacao em Fontes Oficiais**:
-  * **Artigo APPLR**: Xiao, X. et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", IEEE RA-L / ICRA 2021.
+  * **Artigo APPLR**: Xu, Z. et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", IEEE ICRA 2021.
   * **The BARN Challenge**: Perille et al., "Benchmarking Metric Ground Navigation", IEEE SSRR 2020; repositorio oficial `the-barn-challenge` (UT Austin).
-  * **Conversao de LiDAR para Folga da Borda Retangular**: Zhang et al., "DRL-DCLP: A Deep Reinforcement Learning-Based Dimension-Configurable Local Planner for Robot Navigation", IEEE RA-L, Vol. 10, No. 4, pp. 3636-3643, 2025 (`subtract_footprint`).
+  * **Conversao de LiDAR para Folga da Borda Retangular** (`subtract_footprint`): desenvolvimento próprio, geometria do retângulo do chassi.
 * **Especificacoes Alinhadas**:
   1. **Campo de Visao (FOV)**: Configurado em $270.0^\circ$ ($-135.0^\circ$ a $+135.0^\circ$), replicando o sensor planar Hokuyo UTM-30LX / SICK LMS111 montado no Jackal real.
   2. **Densidade de Feixes**: $\text{horizontal\_res} = 270.0 / 719.0 \approx 0.3755^\circ$, gerando exatamente **720 raios** de varredura.
@@ -314,39 +314,11 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * `rl_nav/scripts/tools/eval_barn.py` (`--enable_dwa`).
   * `rl_nav/tests/test_barn.py` (`test_dwa_filter_frontal_braking`, `test_dwa_filter_tight_corridor_and_asymmetric_repulsion`, `test_recovery_behavior_backup_on_stall`).
 * **Origem e Papel Experimental**:
-  * Fundamentado nas leis cinemáticas de velocidades admissíveis (Fox et al., 1997) e na arquitetura híbrida do APPLR (Xiao et al., ICRA 2021).
+  * Fundamentado nas leis cinemáticas de velocidades admissíveis (Fox et al., 1997) e na arquitetura híbrida do APPLR (Xu et al., ICRA 2021).
   * Mantido estritamente **desativado por padrão** (`enable_dwa_filter = False`, `enable_recovery = False`) para que o repositório opere sob **Aprendizado por Reforço Puro** em todas as tarefas padrão, podendo ser ativado via `--enable_dwa` em `eval_barn.py` exclusivamente para estudos de ablação comparando RL puro (30.0% sucesso / 51.86s nos mundos de teste) contra filtragem cinemática híbrida (até 46.0% sucesso / 44.88s nos mundos de teste).
 
 ---
 
-### S. Cinco Alavancas de Aprimoramento de Aprendizado por Reforço Puro em Ambientes Confinados
-* **Arquivos**:
-  * `rl_nav/src/rl_nav/tasks/nav/planner.py` (`descend_with_tangent`).
-  * `rl_nav/src/rl_nav/tasks/nav/mdp/observations.py` (`online_local_goal_tangent_in_robot_frame`).
-  * `rl_nav/src/rl_nav/tasks/nav/mdp/rewards.py` (`chokepoint_angular_damping_penalty`).
-  * `rl_nav/src/rl_nav/tasks/nav/mdp/actions.py` (`action_mode="curvature"`, `max_curvature`).
-  * `rl_nav/src/rl_nav/tasks/nav/mdp/events.py` (`reset_barn_world_curriculum`).
-  * `rl_nav/tests/test_rl_enhancements.py`.
-* **Fundamentação Técnica e Fontes Oficiais**:
-  1. **Alavanca 1 — Orientação Tangente de Lookahead / Curvatura (Zhang et al., IEEE RA-L 2025; Pfeiffer et al., IEEE ICRA 2017)**:
-     * *Referência*: Zhang, J. et al., "DRL-DCLP: Deep Reinforcement Learning with Directional Clearance and Lookahead Planning for Mobile Robot Navigation in Dense Clutter", *IEEE Robotics and Automation Letters*, 2025; Pfeiffer, M. et al., "From Perception to Decision", *IEEE ICRA*, 2017.
-     * *Formulação*: A função `descend_with_tangent` extrai o vetor tangente unitário do caminho de descida de Dijkstra $(\hat{t}_{\text{row}}, \hat{t}_{\text{col}})$, transformado para o frame da base do robô em `online_local_goal_tangent_in_robot_frame` $(\hat{t}_{x,b}, \hat{t}_{y,b})$. Isso permite ao ator antecipar a orientação do corredor antes de ingressar no afunilamento, eliminando colisões por entrada desalinhada.
-  2. **Alavanca 2 — Amortecimento Angular em Gargalos Confinados (Tai, Paolo & Liu, IEEE/RSJ IROS 2017; Zhang et al., IEEE RA-L 2025)**:
-     * *Referência*: Tai, L. et al., "Virtual-to-real deep reinforcement learning for robot navigation", *IEEE/RSJ IROS*, 2017.
-     * *Formulação*: O termo `chokepoint_angular_damping_penalty` avalia a folga mínima directional $d_{\min} = \min(d_{\text{ahead}}, d_{\text{side}})$. Quando $d_{\min} < d_{\text{thresh}} = 0.18\text{ m}$, aplica uma penalidade quadrática na rotação:
-       $$r_{\text{choke\_spin}} = -\left(\frac{d_{\text{thresh}} - d_{\min}}{d_{\text{thresh}}}\right) \cdot \omega_z^2$$
-       Em espaço aberto a penalidade é nula; em gargalos, a rede neural aprende end-to-end a priorizar translação retilínea sem escorregamento lateral skid-steer.
-  3. **Alavanca 3 — Espaço de Ação em Curvatura de Trajetória $\kappa$ (Morales et al., IEEE Trans. Robotics 2009; Tai et al., IEEE/RSJ IROS 2017)**:
-     * *Referência*: Morales, Y. et al., "Curvature-based trajectory generation for mobile robots", *IEEE Transactions on Robotics*, 2009.
-     * *Formulação*: Quando `action_mode="curvature"`, a segunda ação contínua mapeia a curvatura $\kappa \in [-\kappa_{\max}, \kappa_{\max}]$ com $\kappa_{\max} = 4.0\text{ rad/m}$ ($R_{\min} = 0.25\text{ m}$). A velocidade angular de comando é calculada como $\omega = \text{clamp}(\kappa \cdot v, -\omega_{\max}, \omega_{\max})$. Quando $v \to 0$, a velocidade angular decai proporcionalmente a zero, prevenindo rotações estáticas explosivas no próprio eixo dentro de frestas de 45 cm.
-  4. **Alavanca 4 — Curriculum Learning por Dificuldade de Mundos BARN (Bengio et al., ICML 2009; Perille et al., IEEE SSRR 2020)**:
-     * *Referência*: Bengio, Y. et al., "Curriculum learning", *ICML*, 2009; Perille, D. et al., "Benchmarking Metric Ground Navigation", *IEEE SSRR*, 2020.
-     * *Formulação*: A função `reset_barn_world_curriculum` segmenta os 250 mundos de treino por faixas de densidade métrica: Fase 1 (mundos 0..79: baixa densidade e corredores amplos), Fase 2 (mundos 0..159: complexidade intermediária) e Fase 3 (mundos 0..249: labirintos e passagens críticas completas), avançando com base na contagem global de passos `env.common_step_counter`.
-  5. **Alavanca 5 — Memória Temporal e Empilhamento de Histórico (Rudin et al., Science Robotics 2022; Mnih et al., Nature 2015)**:
-     * *Referência*: Rudin, N. et al., "Learning to walk in minutes using massively parallel deep reinforcement learning", *Science Robotics*, 2022; Mnih, V. et al., "Human-level control through deep reinforcement learning", *Nature*, 2015.
-     * *Formulação*: Empilhamento temporal (`history_length = 2` ou `3`) nas observações cinemáticas locais (`base_vel`, `joint_vel_rel`, `last_action`), permitindo que redes densas MLP capturem a aceleração efetiva, arrasto inercial e escorregamento dinâmico sem necessitar de camadas recorrentes RNN/LSTM em GPU.
-
----
 
 ### T. Calibração Cinemática Realista e Frenagem Simétrica para RL Puro (Clearpath Jackal / BARN)
 * **Arquivos**:
@@ -355,8 +327,8 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_hlp_env_cfg.py` (`BarnHLPActionsCfg`).
   * `rl_nav/tests/test_barn.py` (`test_symmetric_linear_braking_rate_limiter`).
 * **Fundamentação Técnica e Fontes Oficiais**:
-  1. **Envelope Operacional em Corredores Confinados (Clearpath `jackal_navigation` / Perille et al., IEEE SSRR 2020 / Xiao et al., IEEE RA-L & ICRA 2021)**:
-     * Referências: Clearpath Robotics `jackal_navigation` (`base_local_planner_params.yaml`); Perille et al., "Benchmarking Metric Ground Navigation", *IEEE SSRR*, 2020; Xiao et al., "APPLR", *IEEE RA-L / ICRA*, 2021.
+  1. **Envelope Operacional em Corredores Confinados (Clearpath `jackal_navigation` / Perille et al., IEEE SSRR 2020 / Xu et al., IEEE ICRA 2021)**:
+     * Referências: Clearpath Robotics `jackal_navigation` (`base_local_planner_params.yaml`); Perille et al., "Benchmarking Metric Ground Navigation", *IEEE SSRR*, 2020; Xu et al., "APPLR", *IEEE ICRA*, 2021.
      * Embora a velocidade máxima nominal em campo aberto do Jackal seja $2.0\text{ m/s}$, nos corredores densos do BARN o envelope operacional seguro é restrito a $v \in [-0.20,\ 1.00]\text{ m/s}$, $\omega \in [-1.50,\ 1.50]\text{ rad/s}$, $|a_v| \le 1.50\text{ m/s}^2$ e $|a_\omega| \le 2.50\text{ rad/s}^2$.
   2. **Rampa Linear Simétrica e Estabilidade Longitudinal (Anti-*Stoppie*)**:
      * Com entre-eixos longitudinal $L_{\text{long}} \approx 0.262\text{ m}$ ($L_{\text{frente}} \approx 0.131\text{ m}$) e centro de massa com LiDAR em $h_{\text{CM}} \approx 0.17\text{ m}$, o limiar de tombamento longitudinal em frenagem é $a_{\text{tombo}} = g \cdot (L_{\text{frente}} / h_{\text{CM}}) \approx 7.5\text{ m/s}^2$.

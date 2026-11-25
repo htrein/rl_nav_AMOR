@@ -234,7 +234,7 @@ def filter_admissible_velocities_dwa(
     Embasamento Teorico:
     - Fox, Burgard & Thrun (1997), 'The Dynamic Window Approach to Collision Avoidance',
       IEEE Robotics & Automation Magazine: subespaco V_a com frenagem maxima sob a_max.
-    - Xiao et al. (APPLR, ICRA 2021): garantia analitica de descarte de trajetorias em colisao.
+    - Xu et al. (APPLR, ICRA 2021): garantia analitica de descarte de trajetorias em colisao.
     """
     d_ahead, d_left, d_right, d_rear = compute_lateral_clearances(
         sensor, robot, half_length, half_width, return_rear=True

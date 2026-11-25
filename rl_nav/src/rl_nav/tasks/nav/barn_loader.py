@@ -208,10 +208,10 @@ def compute_barn_navigation_metric(
     optimal_path_length_m: float,
     max_speed_m_s: float = 2.0,
 ) -> float:
-    """Calcula a metrica oficial de navegacao do ICRA BARN Challenge (Xiao et al.).
+    """Metrica do BARN Challenge na regra atual (3a edicao, Xiao et al., IEEE RAM 2024, Sec. II-A; run.py oficial).
 
-    S_BARN = 1_success * T_opt / clip(T_actual, 2 * T_opt, 8 * T_opt), onde T_opt = L* / v_max.
-    Valor maximo teorico igual a 0.50 (quando T_actual <= 2 * T_opt).
+    S_BARN = 1_success * T_opt / clip(T_actual, 2 * T_opt, 8 * T_opt), com T_opt = L* / v_max e
+    v_max = 2 m/s. O maximo e 0.5; as duas primeiras edicoes usavam 4 * T_opt (maximo 0.25).
     """
     if not success or optimal_path_length_m <= 0.0:
         return 0.0
@@ -226,10 +226,9 @@ def compute_applr_traversal_time(
     max_time_s: float = 50.0,
     penalty_s: float = 20.0,
 ) -> float:
-    """Calcula o tempo de travessia penalizado conforme APPLR (Xu et al., ICRA 2021).
+    """Tempo de travessia do APPLR (Xu et al., ICRA 2021, Sec. IV-B).
 
-    Em caso de sucesso, retorna o tempo efetivo de percurso (limitado a max_time_s).
-    Em caso de falha (colisao ou timeout), penaliza com max_time_s + penalty_s (50s + 20s = 70s).
+    Sucesso conta o tempo do episodio (limitado a max_time_s); falha conta max_time_s + penalty_s (50 s + 20 s).
     """
     if success:
         return float(min(actual_time_s, max_time_s))

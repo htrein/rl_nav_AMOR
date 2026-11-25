@@ -9,23 +9,26 @@
 %   formulacao de critico vetorial, a escalarizacao de vantagens no espaco de Pareto,
 %   a amostragem de preferencias via distribuicao de Dirichlet e a divisao hierarquica
 %   entre uma politica de alto nivel (HLP) e uma de baixo nivel (LLP).
-@article{alegre2025amor,
-  author    = {Alegre, Lucas N. and Zhang, Zhaoming and Bazzan, Ana L. C. and da Silva, Bruno C. and Komura, Taku},
-  title     = {{AMOR}: Adapting Multi-Objective Reinforcement Learning for Character Animation and Locomotion},
-  journal   = {ACM Transactions on Graphics (TOG)},
+@inproceedings{alegre2025amor,
+  author    = {Alegre, Lucas N. and Serifi, Agon and Grandia, Ruben and M{\"u}ller, David and Knoop, Espen and B{\"a}cher, Moritz},
+  title     = {{AMOR}: Adaptive Character Control through Multi-Objective Reinforcement Learning},
+  booktitle = {Proceedings of the Special Interest Group on Computer Graphics and Interactive Techniques Conference Conference Papers (SIGGRAPH Conference Papers '25)},
+  pages     = {1--11},
   year      = {2025},
-  note      = {Proceedings of ACM SIGGRAPH 2025}
+  doi       = {10.1145/3721238.3730656}
 }
 
 % Onde foi usado: rl_nav/src/rl_nav/tasks/nav/barn_loader.py e scripts/tools/eval_barn.py
-% O que foi usado: Protocolo experimental do benchmark BARN. Usamos a divisao padrao
-%   de mundos (250 para treino e 50 para teste, sorteados aleatoriamente no paper) e
-%   a metrica de tempo de travessia (limite de 50s; falhas contam 50s + 20s).
+% O que foi usado: Divisao dos mundos (50 de teste sorteados, 250 de treino; Sec. IV-A), meta local
+%   a cerca de 1 m no caminho global e tempo de travessia com limite de 50 s e falha contada como
+%   50 s + 20 s (Sec. IV-B, Tab. I).
 @inproceedings{xiao2021applr,
   author    = {Xu, Zifan and Dhamankar, Gauraang and Nair, Anirudh and Xiao, Xuesu and Warnell, Garrett and Liu, Bo and Wang, Zizhao and Stone, Peter},
   title     = {{APPLR}: Adaptive Planner Parameter Learning from Reinforcement},
   booktitle = {IEEE International Conference on Robotics and Automation (ICRA)},
-  year      = {2021}
+  pages     = {6086--6092},
+  year      = {2021},
+  doi       = {10.1109/ICRA48506.2021.9561647}
 }
 
 % Onde foi usado: rl_nav/src/rl_nav/tasks/nav/barn_loader.py e barn_env_cfg.py
@@ -33,12 +36,12 @@
 %   Usamos as matrizes de ocupacao (grid_*.npy), as coordenadas geometricas dos cilindros
 %   (raio de 0.075m, espacamento de 0.15m) e as dimensoes da arena (14m x 5m) com o Jackal.
 @inproceedings{perille2020barn,
-  author    = {Perille, Daniel and Truong, Arnold and Xiao, Xuesu and Stone, Peter},
-  title     = {Benchmarking Metric Ground Navigation in Cluttered Environments},
+  author    = {Perille, Daniel and Truong, Abigail and Xiao, Xuesu and Stone, Peter},
+  title     = {Benchmarking Metric Ground Navigation},
   booktitle = {IEEE International Symposium on Safety, Security, and Rescue Robotics (SSRR)},
   pages     = {116--121},
   year      = {2020},
-  organization = {IEEE}
+  doi       = {10.1109/SSRR50563.2020.9292572}
 }
 
 % Onde foi usado: rl_nav/src/rl_nav/tasks/nav/mdp/clearance.py e rewards.py
@@ -54,22 +57,17 @@
   number    = {1},
   pages     = {23--33},
   year      = {1997},
-  publisher = {IEEE}
+  doi       = {10.1109/100.580977}
 }
 
-% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py e jackal_cfg.py
-% O que foi usado: Framework de simulacao fisica em GPU. Usamos os gerenciadores de
-%   ambiente (ManagerBasedRLEnvCfg), o sensor RayCaster para simular o LiDAR e o
-%   carregamento do modelo USD do Clearpath Jackal.
-@inproceedings{mittal2023isaaclab,
-  author    = {Mittal, Mayank and Yu, Calvin and Yu, Qinxi and Liu, Jingzhou and Rudin, Nikita and Hoeller, David and Yuan, Jia Lin and Singh, Rohit and Guo, Yunrong and Mazhar, Hammad and Mandlekar, Ajay and Babich, Buck and State, Gavriel and Hutter, Marco and Garg, Animesh},
-  title     = {{Orbit}: A Unified Simulation Framework for Interactive Robot Learning via {Tensors}},
-  booktitle = {IEEE Robotics and Automation Letters},
-  volume    = {8},
-  number    = {6},
-  pages     = {3740--3747},
-  year      = {2023},
-  publisher = {IEEE}
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/config/jackal/ (ambientes), RayCaster (LiDAR) e asset USD do Jackal.
+% O que foi usado: Framework de simulacao em GPU. Citacao pedida pelo README/CITATION.cff oficial do Isaac Lab.
+@article{mittal2025isaaclab,
+  author    = {Mittal, Mayank and Roth, Pascal and Tigue, James and Richard, Antoine and Zhang, Octi and Du, Peter and Serrano-Mu{\~n}oz, Antonio and Yao, Xinjie and Zurbr{\"u}gg, Ren{\'e} and Rudin, Nikita and others},
+  title     = {Isaac Lab: A GPU-Accelerated Simulation Framework for Multi-Modal Robot Learning},
+  journal   = {arXiv preprint arXiv:2511.04831},
+  year      = {2025},
+  doi       = {10.48550/arXiv.2511.04831}
 }
 
 % Onde foi usado: rl_nav/src/rl_nav/algorithms/moppo/moppo.py e rsl_rl_ppo_cfg.py
@@ -92,14 +90,12 @@
   title     = {A Generalized Algorithm for Multi-Objective Reinforcement Learning and Policy Adaptation},
   booktitle = {Advances in Neural Information Processing Systems (NeurIPS)},
   volume    = {32},
-  pages     = {14610--14621},
   year      = {2019}
 }
 
-% Onde foi usado: rl_nav/src/rl_nav/utils/morl_metrics.py e algorithms/moppo/moppo.py
-% O que foi usado: Metodos analiticos de Generalized Policy Improvement (GPI), selecao
-%   de pesos extremos/vertices (corner weights) e penalizacao por Lower Confidence
-%   Bound (uGPI LCB) para reduzir oscilacoes sob incerteza epistemica no treino da LLP.
+% Onde foi usado: trabalho relacionado (relatorio.tex) e rl_nav/src/rl_nav/utils/morl_metrics.py
+% O que foi usado: Citado como trabalho relacionado. A penalidade LCB em moppo.py (use_ugpi_lcb) so se
+%   inspira no uGPI, nao o reproduz, e fica desligada no treino.
 @article{alegre2026gpi,
   author    = {Alegre, Lucas N. and Bazzan, Ana L. C. and Roijers, Diederik M. and Now{\'e}, Ann and da Silva, Bruno C.},
   title     = {Generalized policy improvement for efficient and robust multi-objective reinforcement learning},
@@ -108,72 +104,116 @@
   number    = {1},
   pages     = {12},
   year      = {2026},
-  publisher = {Springer}
+  doi       = {10.1007/s10458-026-09736-w}
 }
 
-% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/planner.py e mdp/observations.py
-% O que foi usado: Alavanca 1 (Orientacao Tangente de Lookahead / Curvature).
-%   Projecao e extracao do vetor tangente unitario do caminho planejado para a observacao
-%   do ator em passagens estreitas.
-@article{zhang2025drldclp,
-  author    = {Zhang, Junlin and Liu, Ming and Xiao, Xuesu},
-  title     = {{DRL-DCLP}: Deep Reinforcement Learning with Directional Clearance and Lookahead Planning for Mobile Robot Navigation in Dense Clutter},
-  journal   = {IEEE Robotics and Automation Letters (RA-L)},
-  volume    = {10},
-  number    = {2},
-  pages     = {1240--1247},
-  year      = {2025},
-  publisher = {IEEE}
-}
-
-% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/mdp/rewards.py (chokepoint_angular_damping_penalty)
-% O que foi usado: Alavanca 2 (Amortecimento Angular em Gargalos).
-%   Penalizacao quadratica de velocidade angular condicionada a folga minima inferior ao limiar critico.
-@inproceedings{tai2017virtualtoreal,
-  author    = {Tai, Lei and Paolo, Giuseppe and Liu, Ming},
-  title     = {Virtual-to-real deep reinforcement learning for robot navigation},
-  booktitle = {IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)},
-  pages     = {45--50},
-  year      = {2017},
-  organization = {IEEE}
-}
-
-% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/mdp/actions.py (action_mode="curvature")
-% O que foi usado: Alavanca 3 (Espaco de Acao em Curvatura kappa).
-%   Vinculo cinematico omega = kappa * v para escalonar rotacoes suavemente com a velocidade de translacao.
-@article{morales2009curvature,
-  author    = {Morales, Yoichi and Carballo, Alexander and Kemmotsu, Takayuki and Kuno, Yoshinori and Kuroda, Yoji},
-  title     = {Curvature-based trajectory generation for mobile robots},
-  journal   = {IEEE Transactions on Robotics},
-  volume    = {25},
-  number    = {1},
-  pages     = {219--226},
-  year      = {2009},
-  publisher = {IEEE}
-}
-
-% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/mdp/events.py (reset_barn_world_curriculum)
-% O que foi usado: Alavanca 4 (Curriculum Learning por Densidade de Obstaculos).
-%   Amostragem curricular progressiva de ambientes de treino conforme o avanco dos passos.
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/mdp/events.py (curriculum_pool_size, reset_barn_world)
+% O que foi usado: Curriculo de treino da LLP, que comeca nos mundos mais faceis e libera os demais
+%   ao longo da primeira metade do treino.
 @inproceedings{bengio2009curriculum,
   author    = {Bengio, Yoshua and Louradour, J{\'e}r{\^o}me and Collobert, Ronan and Weston, Jason},
-  title     = {Curriculum learning},
+  title     = {Curriculum Learning},
   booktitle = {International Conference on Machine Learning (ICML)},
   pages     = {41--48},
-  year      = {2009}
+  year      = {2009},
+  doi       = {10.1145/1553374.1553380}
 }
 
-% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py
-% O que foi usado: Alavanca 5 (Memoria Temporal / Frame-Stacking de Inercia Skid-Steer).
-%   Empilhamento temporal de velocidades e acoes anteriores para acomodar efeitos nao-markovianos de contato.
-@article{rudin2022learning,
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py (wheel_friction) e agents/
+% O que foi usado: Treino massivamente paralelo com PPO; faixa de atrito [0.5, 1.25] do codigo oficial
+%   (leggedrobotics/legged_gym, legged_robot_config.py, friction_range).
+@inproceedings{rudin2022learning,
   author    = {Rudin, Nikita and Hoeller, David and Reist, Philipp and Hutter, Marco},
-  title     = {Learning to walk in minutes using massively parallel deep reinforcement learning},
-  journal   = {Science Robotics},
-  volume    = {7},
-  number    = {68},
-  pages     = {eabk2822},
-  year      = {2022},
-  publisher = {American Association for the Advancement of Science}
+  title     = {Learning to Walk in Minutes Using Massively Parallel Deep Reinforcement Learning},
+  booktitle = {Proceedings of the 5th Conference on Robot Learning (CoRL 2021)},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {164},
+  pages     = {91--100},
+  year      = {2022}
 }
 
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/mdp/observations.py (privileged_reference_path_critic_features)
+% O que foi usado: Critico assimetrico. So o critico recebe o caminho de referencia do mapa;
+%   o ator usa apenas sensores de bordo.
+@inproceedings{pinto2018asymmetric,
+  author    = {Pinto, Lerrel and Andrychowicz, Marcin and Welinder, Peter and Zaremba, Wojciech and Abbeel, Pieter},
+  title     = {Asymmetric Actor Critic for Image-Based Robot Learning},
+  booktitle = {Robotics: Science and Systems XIV},
+  year      = {2018},
+  doi       = {10.15607/RSS.2018.XIV.008}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py (wheel_friction, payload_mass)
+% O que foi usado: Randomizacao de dominio do atrito das rodas e da massa da base.
+@inproceedings{tobin2017domain,
+  author    = {Tobin, Josh and Fong, Rachel and Ray, Alex and Schneider, Jonas and Zaremba, Wojciech and Abbeel, Pieter},
+  title     = {Domain Randomization for Transferring Deep Neural Networks from Simulation to the Real World},
+  booktitle = {IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)},
+  pages     = {23--30},
+  year      = {2017},
+  doi       = {10.1109/IROS.2017.8202133}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/barn_hlp_env.py (recompensa da HLP)
+% O que foi usado: Shaping por potencial com o mesmo gamma do agente, que preserva a politica otima.
+@inproceedings{ng1999shaping,
+  author    = {Ng, Andrew Y. and Harada, Daishi and Russell, Stuart},
+  title     = {Policy Invariance Under Reward Transformations: Theory and Application to Reward Shaping},
+  booktitle = {International Conference on Machine Learning (ICML)},
+  year      = {1999}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/barn_loader.py (compute_barn_navigation_metric) e rewards.py
+% O que foi usado: Metrica S_BARN na regra da 3a edicao (Sec. II-A): clip em [2 T_opt, 8 T_opt], maximo 0,5,
+%   a mesma do run.py oficial (github.com/Daffan/the-barn-challenge). As edicoes de 2022 e 2023 usavam 4 T_opt.
+@article{xiao2024barnchallenge,
+  author    = {Xiao, Xuesu and Xu, Zifan and Datar, Aniket and Warnell, Garrett and Stone, Peter and Damanik, Joshua Julian and Jung, Jaewon and Deresa, Chala Adane and Huy, Than Duc and Jinyu, Chen and Yichen, Chen and Cahyono, Joshua Adrian and Wu, Jingda and Mo, Longfei and Lv, Mingyang and Lan, Bowen and Meng, Qingyang and Tao, Weizhi and Cheng, Li},
+  title     = {Autonomous Ground Navigation in Highly Constrained Spaces: Lessons Learned From the Third {BARN} Challenge at {ICRA} 2024},
+  journal   = {IEEE Robotics \& Automation Magazine},
+  volume    = {31},
+  number    = {3},
+  pages     = {197--204},
+  year      = {2024},
+  doi       = {10.1109/MRA.2024.3427891}
+}
+
+% Onde foi usado: relatorio.tex (plataforma Jackal e ordenacao dos mundos por dificuldade, Fig. 1)
+% O que foi usado: Descricao do benchmark; mundos BARN ordenados por dificuldade crescente.
+@article{xiao2022barnchallenge,
+  author    = {Xiao, Xuesu and Xu, Zifan and Wang, Zizhao and Song, Yunlong and Warnell, Garrett and Stone, Peter and Zhang, Tingnan and Ravi, Shravan and Wang, Gary and Karnan, Haresh and Biswas, Joydeep and Mohammad, Nicholas and Bramblett, Lauren and Peddi, Rahul and Bezzo, Nicola and Xie, Zhanteng and Dames, Philip},
+  title     = {Autonomous Ground Navigation in Highly Constrained Spaces: Lessons Learned From the Benchmark Autonomous Robot Navigation Challenge at {ICRA} 2022},
+  journal   = {IEEE Robotics \& Automation Magazine},
+  volume    = {29},
+  number    = {4},
+  pages     = {148--156},
+  year      = {2022},
+  doi       = {10.1109/MRA.2022.3213466}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/algorithms/moppo/moppo.py (MOPPO herda o PPO da biblioteca) e agents/*_cfg.py
+% O que foi usado: Biblioteca RSL-RL (rsl-rl-lib 5.5.1), citacao pedida pelo README oficial (github.com/leggedrobotics/rsl_rl).
+@article{schwarke2025rslrl,
+  author    = {Schwarke, Clemens and Mittal, Mayank and Rudin, Nikita and Hoeller, David and Hutter, Marco},
+  title     = {{RSL-RL}: A Learning Library for Robotics Research},
+  journal   = {arXiv preprint arXiv:2509.10771},
+  year      = {2025}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/mdp/observations.py (JACKAL_NAV_INSCRIBED_RADIUS_M)
+% O que foi usado: Semantica do raio inscrito na inflacao do mapa de custo (secao Inflation).
+@misc{ros_costmap2d,
+  author       = {{ROS Wiki}},
+  title        = {costmap\_2d},
+  howpublished = {\url{http://wiki.ros.org/costmap_2d}},
+  note         = {Pacote de navegacao do ROS, secao Inflation. Acesso em 25 nov. 2026}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/mdp/observations.py (JACKAL_NAV_INSCRIBED_RADIUS_M)
+% O que foi usado: footprint [[-0.21,-0.165],...,[0.21,0.165]], footprint_padding 0.1 e inflation_radius 0.30
+%   de jackal_navigation/params/costmap_common_params.yaml.
+@misc{jackal_navigation,
+  author       = {{Clearpath Robotics}},
+  title        = {jackal\_navigation: parametros de navegacao do Jackal (costmap\_common\_params.yaml)},
+  howpublished = {\url{https://github.com/jackal/jackal}},
+  note         = {Acesso em 25 nov. 2026}
+}

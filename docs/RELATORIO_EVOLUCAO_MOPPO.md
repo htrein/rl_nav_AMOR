@@ -204,8 +204,7 @@ Com base nos diagnósticos acima, foram aplicadas as seguintes melhorias:
 | :--- | :--- | :--- |
 | **Aprendizado por Reforço Multiobjetivo (MORL)** | Alegre et al., *"AMOR: Adaptive Multi-Objective Reinforcement Learning for Character Navigation"*, **ACM SIGGRAPH 2025**. | Decomposição em $K=3$ objetivos com condicionamento de Pareto $\pi(a \mid s, \mathbf{w})$ e crítico vetorial $V(s, \mathbf{w}) \in \mathbb{R}^3$. |
 | **Escalarização Analítica de Vantagens** | Yang et al., *"A Generalized Algorithm for Multi-Objective Reinforcement Learning"*, **NeurIPS 2019**. | Projeção vetorial de vantagens: $A_{\mathbf{w}} = \mathbf{w} \cdot \mathbf{A}$. |
-| **Amostragem no Simplex de Pareto** | Alegre et al., *"Sample-Efficient Multi-Objective Reinforcement Learning"*, **JAIR 2023**. | Vetor estocástico amostrado via distribuição de Dirichlet $\mathbf{w} \sim \text{Dir}(\boldsymbol{\alpha})$. |
-| **Termos de Navegação e Estabilidade** | Miki et al., *"Learning robust autonomous navigation on challenging terrain"*, **Science Robotics 2022**. | Projeção vetorial de progresso, amortecimento angular e limiares de segurança física. |
+| **Amostragem no Simplex de Pareto** | Alegre et al., *"AMOR: Adaptive Character Control through Multi-Objective Reinforcement Learning"*, **SIGGRAPH 2025**. | Vetor estocástico amostrado via distribuição de Dirichlet $\mathbf{w} \sim \text{Dir}(\boldsymbol{\alpha})$. |
 
 ---
 
@@ -256,8 +255,7 @@ Com base nos diagnósticos acima, foram aplicadas as seguintes melhorias:
 | :--- | :--- | :--- |
 | **Aprendizado por Reforço Multiobjetivo (MORL)** | Alegre et al., *"AMOR: Adaptive Multi-Objective Reinforcement Learning for Character Navigation"*, **ACM SIGGRAPH 2025**. | Decomposição em $K=3$ objetivos com condicionamento de Pareto $\pi(a \mid s, \mathbf{w})$ e crítico vetorial $V(s, \mathbf{w}) \in \mathbb{R}^3$. |
 | **Escalarização Analítica de Vantagens** | Yang et al., *"A Generalized Algorithm for Multi-Objective Reinforcement Learning"*, **NeurIPS 2019**. | Projeção vetorial de vantagens: $A_{\mathbf{w}} = \mathbf{w} \cdot \mathbf{A}$. |
-| **Amostragem no Simplex de Pareto** | Alegre et al., *"Sample-Efficient Multi-Objective Reinforcement Learning"*, **JAIR 2023**. | Vetor estocástico amostrado via distribuição de Dirichlet $\mathbf{w} \sim \text{Dir}(\boldsymbol{\alpha})$. |
-| **Termos de Navegação e Estabilidade** | Miki et al., *"Learning robust autonomous navigation on challenging terrain"*, **Science Robotics 2022**. | Projeção vetorial de progresso, amortecimento angular e limiares de segurança física. |
+| **Amostragem no Simplex de Pareto** | Alegre et al., *"AMOR: Adaptive Character Control through Multi-Objective Reinforcement Learning"*, **SIGGRAPH 2025**. | Vetor estocástico amostrado via distribuição de Dirichlet $\mathbf{w} \sim \text{Dir}(\boldsymbol{\alpha})$. |
 | **Desaceleração Segura por Proximidade** | Fox et al., *"The Dynamic Window Approach to Collision Avoidance"*, **IEEE RA 1997**; **ISO 3691-4:2023**. | Penalidade contínua proporcional a $v_x$ e proximidade no LiDAR: $r_{\text{speed\_near\_obs}} = - |v_x| \cdot \text{clamp}(1 - d_{\text{min}}/d_{\text{safe}}, 0, 1)$. |
 
 ---

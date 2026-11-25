@@ -251,7 +251,7 @@ uv run tensorboard --logdir logs/rsl_rl/jackal_barn_moppo
 
 ### 7. Treinamento e Avaliação no Benchmark BARN (300 Mundos em GPU)
 
-O **BARN (Benchmark for Autonomous Robot Navigation)** (Perille et al., IEEE SSRR 2020; Xiao et al., IEEE RA-L / ICRA 2021) avalia navegação autônoma em ambientes densamente obstruídos (espaçamentos críticos de até 45 cm para um chassi Jackal de 43 cm de largura). O benchmark é executado de forma 100% paralela em GPU no NVIDIA Isaac Lab.
+O **BARN (Benchmark for Autonomous Robot Navigation)** (Perille et al., IEEE SSRR 2020; Xu et al., IEEE ICRA 2021) avalia navegação autônoma em ambientes densamente obstruídos (espaçamentos críticos de até 45 cm para um chassi Jackal de 43 cm de largura). O benchmark é executado de forma 100% paralela em GPU no NVIDIA Isaac Lab.
 
 <p align="center">
   <img src="docs/media/barn/barn_world_200_navigation.gif" alt="Navegação Jackal no BARN Mundo 200" width="480"/>
@@ -269,16 +269,8 @@ A política opera por padrão sob **Aprendizado por Reforço Puro**, sem acesso 
 2. **Planejador Online via Costmap 2D Incremental de LiDAR e Crítico Assimétrico**:
    * **Ator (Sem Informação Privilegiada)**: Constrói incrementalmente em GPU um grid de ocupação local ($14.0\text{ m} \times 5.0\text{ m}$, resolução $0.10\text{ m}$) exclusivamente a partir dos impactos dos 720 feixes do LiDAR (`mark_hits`, `inflate`, `distance_field`, `descend`), adaptando o horizonte de lookahead ($0.40\text{ m}$ a $1.00\text{ m}$) com base nas folgas direcionais medidas pelo próprio LiDAR.
    * **Crítico Assimétrico (Apenas no Treinamento — Pinto et al., RSS 2018)**: Recebe características geométricas da rota de referência do dataset exclusivamente durante a atualização de valor do PPO/MOPPO, sendo descartado na inferência.
-3. **Ablação Híbrida Opcional (`--enable_dwa` — Fox et al. 1997, Xiao et al. 2021)**:
+3. **Ablação Híbrida Opcional (`--enable_dwa` — Fox et al. 1997, Xu et al. 2021)**:
    * Para comparação experimental entre RL puro e arquiteturas híbridas com envelope de segurança determinístico, o script de avaliação disponibiliza a flag opcional `--enable_dwa` (desativada por padrão), que habilita o filtro cinemático DWA bidirecional e a recuperação de estagnação.
-
-4. **Cinco Alavancas de Aprimoramento para Aprendizado por Reforço Puro (Sem DWA)**:
-   Para elevar o desempenho de RL puro frente ao baseline APPLR sem filtros pós-rede analíticos, o projeto disponibiliza 5 mecanismos fundamentados na literatura:
-   * **Orientação Tangente de Lookahead / Curvatura** (`online_local_goal_tangent_in_robot_frame`, `descend_with_tangent`): Permite ao ator antecipar a orientação do corredor antes de ingressar no afunilamento (Zhang et al., IEEE RA-L 2025; Pfeiffer et al., IEEE ICRA 2017).
-   * **Amortecimento Angular em Gargalos** (`chokepoint_angular_damping_penalty`): Penaliza $\omega^2$ proporcionalmente ao confinamento quando a folga $d < 0.18\text{ m}$, prevenindo arraste lateral skid-steer contra as quinas (Tai et al., IEEE/RSJ IROS 2017; Zhang et al., IEEE RA-L 2025).
-   * **Espaço de Ação em Curvatura $\kappa$** (`action_mode="curvature"` em `DifferentialDriveVelocityActionCfg`): Vincula $\omega = \text{clamp}(\kappa \cdot v, -\omega_{\max}, \omega_{\max})$ para desacelerar a rotação proporcionalmente a $v$, eliminando giros explosivos no próprio eixo dentro de frestas de 45 cm (Morales et al., IEEE Trans. Robotics 2009).
-   * **Curriculum Learning por Dificuldade BARN** (`reset_barn_world_curriculum`): Treinamento progressivo em 3 fases (mundos 0..79, 0..159 e 0..249) baseado na contagem de passos (Bengio et al., ICML 2009; Perille et al., IEEE SSRR 2020).
-   * **Memória Temporal / Frame-Stacking** (`history_length = 2` ou `3`): Captura aceleração efetiva e deslizamento inercial das quatro rodas sem recorrer a LSTMs pesadas em GPU (Rudin et al., Science Robotics 2022; Mnih et al., Nature 2015).
 
 Treinamento da política hierárquica (HLP):
 
@@ -307,7 +299,7 @@ A tabela abaixo compara as variantes avaliadas no projeto (RL puro e ablações 
 | **AMOR-Nav + Retreino DWA (`--enable_dwa`)** | Ablação Híbrida (RL + DWA) | 40.0% | 47.84s | 56.0% | 4.0% |
 | **AMOR-Nav + DWA Bidirecional (`--enable_dwa`)** | Ablação Híbrida (RL + DWA + Ré) | 46.0% | 44.88s | 44.0% | 10.0% |
 
-**Referência da literatura.** A Tabela I de Xu et al. (APPLR, ICRA 2021) reporta apenas o tempo médio de travessia, com falhas contadas como 50 s + 20 s de penalidade e 40 tentativas por mundo: nos 50 mundos de teste, APPLR obteve **23,69 s** e o DWA com parâmetros padrão **26,70 s**. O paper não reporta taxa de sucesso nem avalia EBand ou TEB. A comparação com a tabela acima não é direta, porque o APPLR sorteou os 50 mundos de teste aleatoriamente e este projeto usa os mundos 250..299.
+**Referência da literatura.** A Tabela I de Xu et al. (APPLR, ICRA 2021, Sec. IV-B) reporta só o tempo médio de travessia, com limite de 50 s, falhas contadas como 50 s + 20 s e 40 tentativas por mundo: nos 50 mundos de teste, APPLR obteve **23,69 s** e o DWA com parâmetros padrão **26,70 s**. O paper não reporta taxa de sucesso. A comparação não é direta, porque o APPLR usa Gazebo e outro sorteio dos 50 mundos de teste. A métrica S_BARN segue a regra da 3ª edição do BARN Challenge (Xiao et al., IEEE RAM 2024; `run.py` oficial): clip em [2 T_opt, 8 T_opt], máximo 0,5.
 
 <p align="center">
   <img src="docs/media/barn/amor_adaptive_weights_barn.png" alt="Figura 8 Adaptada AMOR-Nav no BARN Mundo 200" width="850"/>

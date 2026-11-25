@@ -286,7 +286,7 @@ class HLPPreferenceAction(ActionTerm):
     Embasamento Teórico:
     - AMOR (Alegre et al., SIGGRAPH 2025): A política de alto nível produz logits em R^K,
       convertidos via softmax para o simplex de preferências w = [w_prog, w_safe, w_smooth].
-    - APPLR (Xiao et al., ICRA 2021): Seleção adaptativa de parâmetros operacionais baseada
+    - APPLR (Xu et al., ICRA 2021): Seleção adaptativa de parâmetros operacionais baseada
       no contexto local do ambiente.
     """
 

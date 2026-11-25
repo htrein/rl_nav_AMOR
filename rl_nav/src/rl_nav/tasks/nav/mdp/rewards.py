@@ -8,7 +8,6 @@ from __future__ import annotations
 
 Referencias:
 - RSL Nav-Suite / ANYmal Navigation (ETH Zurich): https://github.com/leggedrobotics
-- Miki et al., "Learning robust autonomous navigation on challenging terrain", Science Robotics 2022.
 """
 
 import torch
@@ -119,7 +118,7 @@ def speed_near_obstacle_penalty(
     sensor_cfg: SceneEntityCfg = SceneEntityCfg("lidar"),
     robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
 ) -> torch.Tensor:
-    """Penalidade pela velocidade linear frontal ao transitar proximo a obstaculos (DWA / ISO 3691-4).
+    """Penalidade pela velocidade linear frontal ao transitar proximo a obstaculos.
 
     Modula a penalidade proporcionalmente a velocidade frontal positiva do robo e a
     proximidade de qualquer obstaculo dentro da margem de desaceleracao.
@@ -148,7 +147,7 @@ def excess_speed_near_obstacle_penalty(
     sensor_cfg: SceneEntityCfg = SceneEntityCfg("lidar"),
     robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
 ) -> torch.Tensor:
-    """Penalidade pela velocidade linear que excede a velocidade segura para a folga atual (ISO 3691-4).
+    """Penalidade pela velocidade linear que excede a velocidade segura para a folga atual.
 
     Em passagens estreitas (folga <= critical_clearance), a velocidade segura e min_safe_speed.
     Em espaco aberto (folga >= safety_margin), a velocidade segura e max_safe_speed.
@@ -289,11 +288,11 @@ def barn_navigation_metric_bonus(
     actual_time_s: torch.Tensor | None = None,
     max_speed_m_s: float = 2.0,
 ) -> torch.Tensor:
-    """Metrica oficial de navegacao do BARN como recompensa terminal de sucesso.
+    """Metrica S_BARN do BARN Challenge como recompensa terminal de sucesso da HLP.
 
-    Reproduz em lote ``T_opt / clip(T_actual, 2 T_opt, 8 T_opt)`` com
-    ``T_opt = L* / v_max`` (Xiao et al., BARN Challenge). Retorna zero para ambientes
-    sem sucesso ou sem caminho otimo valido.
+    Reproduz em lote ``T_opt / clip(T_actual, 2 T_opt, 8 T_opt)`` com ``T_opt = L* / v_max``
+    (3a edicao, Xiao et al., IEEE RAM 2024). Retorna zero para ambientes sem sucesso ou sem
+    caminho otimo valido.
     """
     from rl_nav.tasks.nav.barn_loader import load_barn_dataset_tensors
 
