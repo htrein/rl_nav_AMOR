@@ -163,6 +163,7 @@ def test_moppo_runner_integration():
             self.episode_length_buf = torch.zeros(num_envs, dtype=torch.long)
             self.cfg = MagicMock()
             self.unwrapped = self
+            self.step_dt = 0.04
             self.preference_vector = torch.tensor([[0.5, 0.3, 0.2]] * num_envs)
 
             rm = MagicMock()
@@ -195,7 +196,7 @@ def test_moppo_runner_integration():
 
 
 def test_speed_near_obstacle_penalty():
-    """Valida penalidade de velocidade proxima a obstaculos (DWA / ISO 3691-4)."""
+    """Valida penalidade de velocidade proxima a obstaculos."""
     from unittest.mock import MagicMock
     from rl_nav.tasks.nav.mdp.rewards import speed_near_obstacle_penalty
 
@@ -478,3 +479,54 @@ def test_barn_moppo_normalizes_advantage_per_mini_batch():
 
     assert JackalBarnMOPPORunnerCfg().algorithm.normalize_advantage_per_mini_batch
 
+
+
+def _moppo_with_reward_env(term_names, step_reward, step_dt, mapping, num_envs=4):
+    obs = TensorDict({"policy": torch.randn(num_envs, 8)}, batch_size=[num_envs])
+    obs_groups = {"actor": ["policy"], "critic": ["policy"]}
+    actor = MLPModel(obs, obs_groups, "actor", 2, hidden_dims=[8],
+                     distribution_cfg={"class_name": "GaussianDistribution", "init_std": 0.8})
+    critic = MLPModel(obs, obs_groups, "critic", 3, hidden_dims=[8])
+    storage = MOPPORolloutStorage(num_envs, 64, obs, [2], 3, "cpu")
+    reward_manager = SimpleNamespace(_term_names=term_names, _step_reward=step_reward)
+    env = SimpleNamespace(unwrapped=SimpleNamespace(
+        reward_manager=reward_manager, step_dt=step_dt, preference_vector=torch.full((num_envs, 3), 1 / 3)))
+    alg = MOPPO(actor, critic, storage, num_objectives=3, objective_term_mapping=mapping, env=env,
+                device="cpu")
+    return alg, obs
+
+
+def test_vector_reward_uses_same_scale_as_scalar_reward():
+    """_step_reward do Isaac Lab nao tem o fator dt; sem corrigir, o MOPPO via recompensas 1/dt maiores."""
+    step_dt = 0.04
+    term_values = torch.tensor([[2.0, -1.0, -0.5]]).repeat(4, 1)
+    alg, obs = _moppo_with_reward_env(["a", "b", "c"], term_values, step_dt, {"0": ["a"], "1": ["b"], "2": ["c"]})
+    with torch.inference_mode():
+        alg.act(obs)
+    alg.process_env_step(obs, torch.zeros(4), torch.zeros(4), {})
+    scalar_reward = (term_values * step_dt).sum(dim=1)
+    assert torch.allclose(alg.storage.rewards[0].sum(dim=1), scalar_reward)
+
+
+def test_barn_objectives_share_task_and_split_differential_terms():
+    """Toda preferencia mantem a tarefa; cada termo diferencial pertence a um unico objetivo."""
+    from rl_nav.tasks.nav.config.jackal.agents.moppo_cfg import BARN_OBJECTIVE_TERM_MAPPING, BARN_TASK_TERMS
+    from rl_nav.tasks.nav.config.jackal.barn_env_cfg import BarnRewardsCfg
+
+    groups = [set(terms) for terms in BARN_OBJECTIVE_TERM_MAPPING.values()]
+    assert set.intersection(*groups) == set(BARN_TASK_TERMS)
+    differential = [g - set(BARN_TASK_TERMS) for g in groups]
+    assert all(differential) and sum(len(g) for g in differential) == len(set.union(*differential))
+    reward_terms = {name for name in vars(BarnRewardsCfg()) if not name.startswith("_")}
+    assert set.union(*groups) == reward_terms
+    assert all(BARN_OBJECTIVE_TERM_MAPPING[k][t] == 1.0 for k in BARN_OBJECTIVE_TERM_MAPPING for t in BARN_TASK_TERMS)
+
+
+def test_vector_reward_applies_prior_scales():
+    term_values = torch.tensor([[1.0, -1.0]]).repeat(4, 1)
+    mapping = {"0": {"task": 1.0}, "1": {"task": 1.0, "risk": 10.0}, "2": ["task"]}
+    alg, obs = _moppo_with_reward_env(["task", "risk"], term_values, 1.0, mapping)
+    with torch.inference_mode():
+        alg.act(obs)
+    alg.process_env_step(obs, torch.zeros(4), torch.zeros(4), {})
+    assert torch.allclose(alg.storage.rewards[0, 0], torch.tensor([1.0, -9.0, 1.0]))

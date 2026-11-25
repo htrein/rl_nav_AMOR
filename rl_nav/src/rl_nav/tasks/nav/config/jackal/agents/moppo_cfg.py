@@ -16,12 +16,26 @@ class JackalMOPPORunnerCfg(PPORunnerCfg):
         self.algorithm.entropy_coef = 0.006
 
 
-TASK_AND_COLLISION_TERMS = ["progress", "forward_vel", "target_reached", "collision_penalty", "alive"]
+# Termos da tarefa em todos os objetivos: toda preferencia exige chegar ao alvo sem colidir, papel do bonus
+# de sobrevivencia comum a todos os objetivos no AMOR (Alegre et al., SIGGRAPH 2025, Sec. 5). Com objetivos
+# disjuntos (rodada v2) parar maximizava seguranca e suavidade e a LLP congelava para quase todo w.
+BARN_TASK_TERMS = ["progress", "target_reached", "heading_penalty", "alive", "collision_penalty"]
+
+# Escala previa de cada termo diferencial (AMOR, Sec. 5): magnitude media por episodio da tarefa dividida
+# pela do termo, medidas nas iteracoes 3000-3499 da LLP v1 (tarefa +1,45; forward_vel +0,15; seguranca
+# -0,11; suavidade -0,07). No vertice de cada objetivo o termo pesa o mesmo que a tarefa (ver DIARIO_TREINOS).
+SPEED_SCALE = 9.5
+SAFETY_SCALE = 13.7
+SMOOTHNESS_SCALE = 22.0
 
 BARN_OBJECTIVE_TERM_MAPPING = {
-    "0": [*TASK_AND_COLLISION_TERMS],
-    "1": [*TASK_AND_COLLISION_TERMS, "safety_penalty", "speed_near_obstacle_penalty"],
-    "2": [*TASK_AND_COLLISION_TERMS, "action_rate", "spin_penalty", "heading_penalty"],
+    "0": {**dict.fromkeys(BARN_TASK_TERMS, 1.0), "forward_vel": SPEED_SCALE},
+    "1": {
+        **dict.fromkeys(BARN_TASK_TERMS, 1.0),
+        "safety_penalty": SAFETY_SCALE,
+        "speed_near_obstacle_penalty": SAFETY_SCALE,
+    },
+    "2": {**dict.fromkeys(BARN_TASK_TERMS, 1.0), "action_rate": SMOOTHNESS_SCALE, "spin_penalty": SMOOTHNESS_SCALE},
 }
 
 

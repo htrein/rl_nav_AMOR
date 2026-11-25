@@ -133,15 +133,18 @@ class MOPPO(PPO):
 
         if self.env is not None and hasattr(self.env.unwrapped, "reward_manager"):
             rm = self.env.unwrapped.reward_manager
-            step_rewards = rm._step_reward
+            # _step_reward guarda o termo sem o fator dt; multiplicar recupera a mesma escala de _reward_buf.
+            step_rewards = rm._step_reward * self.env.unwrapped.step_dt
             term_names = rm._term_names
 
             vector_rewards = torch.zeros(self.storage.num_envs, self.num_objectives, device=self.device)
             for obj_idx, terms in self.objective_term_mapping.items():
                 target_idx = int(obj_idx)
-                for name in terms:
+                # Lista de termos (escala 1) ou dicionario termo -> escala previa do objetivo.
+                scales = terms if isinstance(terms, dict) else dict.fromkeys(terms, 1.0)
+                for name, scale in scales.items():
                     if name in term_names:
-                        vector_rewards[:, target_idx] += step_rewards[:, term_names.index(name)]
+                        vector_rewards[:, target_idx] += scale * step_rewards[:, term_names.index(name)]
             self.transition.rewards = torch.nan_to_num(vector_rewards, nan=0.0)
         else:
             if rewards.shape[-1] == self.num_objectives:
