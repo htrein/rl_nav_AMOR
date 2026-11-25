@@ -360,5 +360,5 @@ class HLPPreferenceActionCfg(ActionTermCfg):
     asset_name: str = MISSING
     num_objectives: int = 3
     temperature: float = 1.0
-    ema_alpha: float = 0.40
+    ema_alpha: float = 1.0
 
