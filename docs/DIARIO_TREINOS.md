@@ -361,4 +361,72 @@ Script em `rl_nav/logs/pipeline_logs/run_hlp_exp.sh`. Saída em `rl_nav/logs/bar
 
 **Critério:** sucesso acima do w balanceado (52,6%) e w₁ crescendo nas passagens estreitas.
 
-**Resultados.** A preencher.
+**Resultados** (`rl_nav/logs/barn_eval/hlp_exp/`; 40 execuções por mundo; diferença por mundo contra o w balanceado da v6, 52,6%, com erro padrão):
+
+| HLP | Sucesso | Colisão | Timeout | T_APPLR (s) | S_BARN | vs. balanceado |
+|---|---|---|---|---|---|---|
+| v6 (EMA 0,40, 1000 it.) | 50,2% | 35,0% | 14,8% | 40,9 | 0,233 | −2,4 ± 1,7 pp |
+| A: sem EMA (300 it.) | 53,8% | 33,2% | 13,0% | 39,2 | 0,243 | +1,3 ± 2,2 pp |
+| B: sem EMA, init_std 1,0 (300 it.) | 50,2% | 33,4% | 16,4% | 41,2 | 0,228 | −2,3 ± 1,9 pp |
+
+Peso de segurança w₁ por faixa de folga (< 0,10 / 0,10–0,20 / 0,20–0,40 / > 0,40 m):
+
+| HLP | w₁ por faixa |
+|---|---|
+| v6 | 0,14 / 0,19 / 0,36 / 0,35 |
+| A | 0,18 / 0,22 / 0,28 / 0,40 |
+| B | 0,24 / 0,28 / 0,39 / 0,37 |
+
+**Leitura.**
+- **Variante A:** é a melhor combinação LLP + HLP até agora. Fica 3,6 pp acima da HLP com EMA, com um terço das iterações.
+- **Contra o w fixo:** a vantagem sobre o w balanceado está dentro do ruído. Ainda não há ganho demonstrado.
+- **Variante B:** mais exploração inicial não ajudou.
+- **Comportamento de w:** em nenhuma variante w₁ sobe nas passagens estreitas. A hipótese "segurança em trechos estreitos" segue sem sustentação.
+
+**Decisão.** `ema_alpha` passa a 1,0 por padrão. A ação volta a ser só o softmax dos logits, como no AMOR, e sai um filtro sem fonte.
+
+## Diagnóstico: por que a HLP não tem o efeito esperado (2026-11-25, noite)
+
+Base: LLP v6 seed 1, HLP sem EMA (variante A), logs por passo da avaliação. Referência conferida: Alegre et al., AMOR, SIGGRAPH CP'25, Sec. 6 e 7.3 (PDF em `docs/`).
+
+**1. O que o AMOR promete.**
+- A HLP é treinada com uma recompensa própria de alto nível (no artigo, um discriminador). Os pesos escolhidos mostram qual combinação de objetivos maximiza essa recompensa ("Reward Interpretability"). Nada garante que sigam a intuição do projetista: "segurança alta em trechos estreitos" é hipótese nossa.
+- O ganho reportado da HLP sobre pesos uniformes é modesto: erro médio de pose de 10,02 para 9,55 graus (Tab. 2).
+- No AMOR, HLP e LLP rodam a 50 Hz. Aqui a HLP roda a 5 Hz e a LLP a 25 Hz.
+
+**2. Na LLP atual, w₁ alto faz parar, não passar com cuidado.**
+
+Vértice de segurança contra vértice de velocidade, por tercil (10 execuções por mundo):
+
+| Tercil | Timeout (seg. / vel.) | Colisão (seg. / vel.) |
+|---|---|---|
+| Médio | 34% / 2% | 30% / 49% |
+| Difícil | 19% / 14% | 45% / 41% |
+
+O termo `action_conditioned_safety_penalty` penaliza ações que aproximam o robô de um obstáculo e nunca penaliza ficar parado. No BARN a aproximação é inevitável, então maximizar esse objetivo é não entrar na fresta. O termo e suas constantes não têm fonte direta.
+
+**3. A HLP usa w₁ de forma coerente com isso.**
+- O robô fica parado (v ≤ 0,05 m/s) em 40% dos passos.
+- Passos parados em área aberta coincidem com w₁ alto (0,48).
+- Em movimento, w₁ médio é 0,23 com folga abaixo de 0,10 m e 0,39 acima de 0,40 m.
+- A correlação "w₁ × folga" usada antes misturava passos travados e em movimento.
+
+**4. Impasses que nenhum w resolve.**
+- Nos últimos 5 s dos timeouts, o robô está parado (v = 0,00) a 0,08 m do obstáculo, com w₁ = 0,14. Sem ré e sem recuperação, nenhum w o tira dali.
+- No último segundo antes das colisões, w₀ = 0,69.
+
+**5. O treino da HLP quase não extrai ganho.** A HLP com uma única atualização de PPO (`model_0.pt`) foi avaliada com o mesmo protocolo (`rl_nav/logs/barn_eval/hlp_diag/hlpA_model0`):
+
+| HLP | Sucesso | Colisão | Timeout | vs. balanceado | w médio |
+|---|---|---|---|---|---|
+| 1 atualização | 52,6% | 35,2% | 12,1% | +0,0 ± 1,6 pp | (0,25; 0,26; 0,49) |
+| 300 iterações | 53,8% | 33,2% | 13,0% | +1,3 ± 2,2 pp | (0,41; 0,31; 0,28) |
+
+O treino muda bastante o w escolhido, mas quase não muda o desfecho. Só em 18 dos 50 mundos a escolha de w fixo muda o sucesso em 30 pp ou mais.
+
+**Conclusão.** A limitação está na LLP: o objetivo de segurança não produz o comportamento "passar devagar e com folga", e os impasses não têm saída. Com isso, a escolha de w pouco altera o desfecho, e a HLP não tem o que aprender.
+
+**Próximos passos propostos:**
+1. Redefinir o objetivo de segurança, com fonte, para que w₁ alto signifique reduzir a velocidade conforme a folga, em vez de evitar a aproximação.
+2. Tratar os impasses (ré curta ou recuperação, com fonte).
+3. Retreinar a LLP, medir a resposta a w (vértices e varredura de Pareto) e só então a HLP.

@@ -224,10 +224,10 @@ Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_moppo/<data>_v6_s1/`; o c
 ### 3. Treinamento da Política de Alto Nível (HLP AMOR-Nav)
 Treinamento da HLP sobre a LLP congelada (o caminho da LLP é obrigatório):
 ```bash
-uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 1000 --seed 1 \
-  env.llp_checkpoint_path=$(realpath logs/rsl_rl/jackal_barn_moppo/<data>_v6_s1/model_2499.pt) agent.run_name=v6_s1
+uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 300 --seed 1 \
+  env.llp_checkpoint_path=$(realpath logs/rsl_rl/jackal_barn_moppo/<data>_v6_s1/model_2499.pt) agent.run_name=hlpA_sem_ema
 ```
-Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_hlp/<data>_v6_s1/`; o checkpoint usado é `model_999.pt`.
+Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_hlp/<data>_hlpA_sem_ema/`; o checkpoint usado é `model_299.pt`.
 
 O baseline PPO mono-objetivo usa a mesma linha da LLP com `--task RLNav-Jackal-BARN-v0`.
 
@@ -249,7 +249,7 @@ Protocolo usado em todos os resultados: 50 mundos de teste, 40 execuções por m
 ```bash
 # AMOR-Nav (LLP + HLP), com log por passo de w_t, velocidades e folga:
 uv run python scripts/tools/eval_barn.py --split test --num_envs 100 --seed 1 --runs_per_world 40 \
-  --task RLNav-Jackal-BARN-HLP-v0 --checkpoint <dir_hlp>/model_999.pt --llp_checkpoint <dir_llp>/model_2499.pt \
+  --task RLNav-Jackal-BARN-HLP-v0 --checkpoint <dir_hlp>/model_299.pt --llp_checkpoint <dir_llp>/model_2499.pt \
   --step_log --output_dir logs/barn_eval/v6_seed1/principal/hlp
 
 # LLP com w fixo (aqui o balanceado):
@@ -282,7 +282,7 @@ O **BARN (Benchmark for Autonomous Robot Navigation)** (Perille et al., IEEE SSR
 A política opera por padrão sob **Aprendizado por Reforço Puro**, sem acesso a coordenadas privilegiadas do mapa no ator e sem filtros pós-rede ativos por padrão:
 
 1. **Aprendizado por Reforço Hierárquico (HRL — AMOR + APPLR)**:
-   * **Política de Alto Nível (HLP — AMOR, Alegre et al., SIGGRAPH 2025)**: Executada a cada macro-passo ($0.20\text{ s}$, $5\text{ Hz}$), a rede neural da HLP processa o estado sensorial e emite o vetor de preferências $w_t = [w_{\text{prog}}, w_{\text{seg}}, w_{\text{suav}}] \in \Delta^2$ via $\text{softmax}(z_t / \tau)$. Na rodada v6 o $w$ aplicado passa ainda por uma média móvel exponencial ($\alpha = 0{,}40$, `ema_alpha` em `mdp/actions.py`), que não vem do AMOR e está em teste (ver `docs/DIARIO_TREINOS.md`).
+   * **Política de Alto Nível (HLP — AMOR, Alegre et al., SIGGRAPH 2025)**: Executada a cada macro-passo ($0.20\text{ s}$, $5\text{ Hz}$), a rede neural da HLP processa o estado sensorial e emite o vetor de preferências $w_t = [w_{\text{prog}}, w_{\text{seg}}, w_{\text{suav}}] \in \Delta^2$ via $\text{softmax}(z_t / \tau)$. O $w$ emitido é aplicado diretamente (`ema_alpha = 1.0` em `mdp/actions.py`). A média móvel exponencial com $\alpha = 0{,}40$ usada até a HLP v6 não tinha fonte e foi removida depois do experimento descrito em `docs/DIARIO_TREINOS.md`.
    * **Política de Baixo Nível (LLP — MOPPO)**: Política multiobjetivo congelada executada em micro-passos ($0.04\text{ s}$, $25\text{ Hz}$), mapeando o estado local condicionado a $w_t$ em comandos contínuos $(v \in [0, 1{,}0]\text{ m/s}, \omega \in [-1{,}5, 1{,}5]\text{ rad/s})$, sem ré.
 2. **Planejador Online via Costmap 2D Incremental de LiDAR e Crítico Assimétrico**:
    * **Ator (Sem Informação Privilegiada)**: Constrói em GPU um grid de ocupação local ($14.0\text{ m} \times 5.0\text{ m}$, resolução $0.10\text{ m}$) só a partir dos impactos do LiDAR (`mark_hits`, `inflate`, `distance_field`, `descend`), inflado pelo raio inscrito do footprint oficial do Jackal ($0{,}265\text{ m}$, `jackal_navigation/params/costmap_common_params.yaml`), e observa waypoints a cerca de $0{,}5$, $1{,}0$ e $1{,}5\text{ m}$ no caminho de Dijkstra, com o objetivo local a $1\text{ m}$ como no APPLR (Sec. IV-A).
@@ -290,9 +290,9 @@ A política opera por padrão sob **Aprendizado por Reforço Puro**, sem acesso 
 3. **Ablação Híbrida Opcional (`--enable_dwa` — Fox et al. 1997, Xu et al. 2021)**:
    * Para comparação experimental entre RL puro e arquiteturas híbridas com envelope de segurança determinístico, o script de avaliação disponibiliza a flag opcional `--enable_dwa` (desativada por padrão), que habilita o filtro cinemático DWA bidirecional e a recuperação de estagnação.
 
-#### Melhor política atual: rodada v6, seed 1
+#### Melhor política atual: LLP v6 + HLP sem EMA (variante A), seed 1
 
-**Código.** Commit `5aa39be` da branch `refactor/consistencia-resultados`. Os comandos de treino e avaliação estão nas subseções 2, 3 e 5 desta seção.
+**Código.** Branch `refactor/consistencia-resultados`, commit `6a2c54c` (`ema_alpha = 1.0`). A HLP v6 original (com EMA) corresponde ao commit `5aa39be`. Os comandos de treino e avaliação estão nas subseções 2, 3 e 5 desta seção.
 
 **O que mudou em relação às rodadas anteriores.**
 - **Planejador:** inflado pelo raio inscrito oficial do Jackal ($0{,}265\text{ m}$). Antes era $0{,}14\text{ m}$, menos que a meia-largura do robô, e o caminho passava por frestas onde ele não cabe.
@@ -301,18 +301,26 @@ A política opera por padrão sob **Aprendizado por Reforço Puro**, sem acesso 
 | Componente | Configuração |
 | :--- | :--- |
 | LLP (MOPPO) | 2500 iterações × 64 passos × 128 ambientes; $\gamma = 0{,}995$; entropia 0,001; MLP [256, 256, 128]; $\mathbf{w} \sim \mathrm{Dirichlet}(1,1,1)$ por episódio; currículo de dificuldade nos primeiros 80 000 passos por ambiente (metade do treino); `agents/moppo_cfg.py` |
-| HLP | 1000 iterações × 32 macro-passos × 64 ambientes; $\gamma = 0{,}99$; MLP [256, 128]; macro-passo de 5 micro-passos; EMA $\alpha = 0{,}40$; `agents/hlp_ppo_cfg.py`, `barn_hlp_env_cfg.py` |
+| HLP | 300 iterações × 32 macro-passos × 64 ambientes; $\gamma = 0{,}99$; MLP [256, 128]; `init_std` 0,6; macro-passo de 5 micro-passos; sem EMA; `agents/hlp_ppo_cfg.py`, `barn_hlp_env_cfg.py` |
 | PPO (baseline) | Mesmo ambiente, rede e orçamento da LLP, com recompensa escalar; `agents/rsl_rl_ppo_cfg.py` |
 | Mundos | 250 de treino e 50 de teste sorteados com `numpy.random.default_rng(0)` (`BARN_TEST_WORLDS` em `barn_loader.py`), como no APPLR |
 | Física | Newton/MJWarp, $dt = 0{,}01\text{ s}$, controle a 25 Hz, atrito das rodas e massa randomizados no treino |
 
-Os checkpoints ficam em `logs/` e não são versionados. Para reproduzi-los, use os comandos com a mesma seed.
+Os checkpoints ficam em `logs/` e não são versionados. Os desta política estão na release [`v6-s1-hlp-sem-ema`](https://github.com/htrein/rl_nav_AMOR/releases/tag/v6-s1-hlp-sem-ema), junto com as configurações completas (`*_env.yaml`, `*_agent.yaml`) e os resumos de avaliação:
+
+```bash
+gh release download v6-s1-hlp-sem-ema -R htrein/rl_nav_AMOR -D checkpoints_v6
+```
+
+- **Variante só da HLP:** use `llp_v6_s1_model_2499.pt` em `env.llp_checkpoint_path` no passo 3 e avalie com o passo 5.
+- **Mudança na LLP:** rode os passos 2, 3 e 5. A HLP precisa ser retreinada sobre a nova LLP.
 
 #### Resultados no BARN (50 mundos de teste, seed 1)
 
 | Política | Execuções | Sucesso | Colisão | Timeout | T_APPLR (s) | S_BARN |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **AMOR-Nav (LLP + HLP)** | 2000 | 50,2% | 35,0% | 14,8% | 40,9 | 0,233 |
+| **AMOR-Nav (LLP + HLP sem EMA)** | 2000 | **53,8%** | 33,2% | 13,0% | 39,2 | 0,243 |
+| AMOR-Nav (LLP + HLP v6, com EMA) | 2000 | 50,2% | 35,0% | 14,8% | 40,9 | 0,233 |
 | LLP, $\mathbf{w}$ balanceado | 2000 | 52,6% | 32,3% | 15,1% | 39,6 | 0,242 |
 | LLP, vértice velocidade | 500 | 53,8% | 35,6% | 10,6% | 38,8 | 0,250 |
 | LLP, vértice segurança | 500 | 46,4% | 28,4% | 25,2% | 43,2 | 0,212 |
@@ -321,8 +329,8 @@ Os checkpoints ficam em `logs/` e não são versionados. Para reproduzi-los, use
 
 **Leitura dos resultados.**
 - **LLP contra PPO:** com o mesmo orçamento, a LLP multiobjetivo tem cerca de 5 vezes o sucesso do PPO.
-- **HLP:** ainda não supera o $\mathbf{w}$ fixo. A diferença por mundo para o balanceado é $-2{,}4 \pm 1{,}7$ pp, dentro do ruído.
-- **Comportamento de $\mathbf{w}$:** a HLP reduz o peso de segurança em passagens estreitas, o contrário da hipótese do projeto.
+- **HLP:** sem o filtro EMA, ganha 3,6 pp sobre a HLP v6, mas ainda não supera o $\mathbf{w}$ fixo de forma significativa. A diferença por mundo para o balanceado é $+1{,}3 \pm 2{,}2$ pp.
+- **Comportamento de $\mathbf{w}$:** nas duas versões, a HLP usa menos peso de segurança em passagens estreitas do que em áreas abertas, o contrário da hipótese do projeto.
 - **Teto da HLP:** escolher o melhor $\mathbf{w}$ fixo para cada mundo daria cerca de 58,6%.
 
 Os resultados têm uma única seed. A análise completa está em `docs/DIARIO_TREINOS.md`.
