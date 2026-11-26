@@ -117,7 +117,7 @@ def reset_barn_world(
     de massa do MuJoCo) e notifica o solucionador MJWarp e o BVH do sensor RayCaster.
 
     Com ``curriculum_steps > 0``, os mundos sao sorteados apenas entre os mais faceis de
-    ``world_ids`` (indices menores, ja que o BARN e ordenado por dificuldade). A fracao
+    ``world_ids`` (indices menores; no BARN a dificuldade cresce com o indice como tendencia). A fracao
     disponivel cresce linearmente de ``curriculum_start_fraction`` ate 1 ao longo de
     ``curriculum_steps`` passos do ambiente (Bengio et al., ICML 2009; sugerido como trabalho
     futuro pelo APPLR, Xu et al., ICRA 2021, Sec. V).

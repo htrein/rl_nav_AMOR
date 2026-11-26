@@ -9,7 +9,7 @@ from __future__ import annotations
 Referencias:
 - Alegre et al., "AMOR", ACM TOG / SIGGRAPH 2025 (Secao 4, Eq. 4 e 5).
 - Yang et al., NeurIPS 2019.
-- Rudin et al., CoRL 2022.
+- Rudin et al., CoRL 2021.
 """
 
 import inspect

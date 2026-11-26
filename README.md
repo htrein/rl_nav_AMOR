@@ -315,9 +315,9 @@ Os checkpoints ficam em `logs/` e não são versionados. Os da política anterio
 | LLP E2, vértice velocidade | 500 | 57,6% | 29,0% | 13,4% | — | 44,4 |
 | LLP E2, vértice segurança | 500 | 46,0% | 13,6% | 40,4% | — | 39,5 |
 | LLP E2, vértice suavidade | 500 | 57,2% | 24,8% | 18,0% | — | 44,5 |
-| PPO mono-objetivo (recompensa da v6) | 2000 | 10,4% | 49,4% | 40,3% | 64,1 | — |
+| PPO mono-objetivo (recompensa da v6) | 2000 | 10,4% | 49,4% | 40,3% | 64,1 | 14,0 |
 
-Jerk angular: RMS da segunda diferença do comando $\omega$. O do PPO foi medido sobre a velocidade real, numa versão anterior do script, e não é comparável. Avaliações em `logs/barn_eval/hlp_e2_seg/hlp`, `hlp_e2/{hlp,moppo_balanceado}`, `e2_wfixo_steplog/*` e `v6_seed1/principal/ppo`.
+Jerk angular: RMS da segunda diferença do comando $\omega$. O do PPO vem de uma reavaliação com o jerk do comando (`logs/barn_eval/ppo_v6_jerk_comando`, mesmo checkpoint e protocolo; sucesso 10,8%). Avaliações em `logs/barn_eval/hlp_e2_seg/hlp`, `hlp_e2/{hlp,moppo_balanceado}`, `e2_wfixo_steplog/*`, `v6_seed1/principal/ppo` e `ppo_v6_jerk_comando`.
 
 **Leitura dos resultados.**
 - **A LLP obedece a $\mathbf{w}$:** do vértice de velocidade ao de segurança, a colisão cai de 29,0% para 13,6% e a velocidade perto de obstáculos (folga < 0,3 m, nos sucessos) de 0,73 para 0,61 m/s. O vértice de suavidade quase não muda o comportamento.
@@ -327,7 +327,7 @@ Jerk angular: RMS da segunda diferença do comando $\omega$. O do PPO foi medido
 
 Os resultados têm uma única seed. Resultados de rodadas anteriores a v6 foram removidos: não havia arquivo de avaliação correspondente e as configurações divergiam do código.
 
-**Referência da literatura.** A Tabela I de Xu et al. (APPLR, ICRA 2021, Sec. IV-B) reporta só o tempo médio de travessia, com limite de 50 s, falhas contadas como 50 s + 20 s e 40 tentativas por mundo: nos 50 mundos de teste, APPLR obteve **23,69 s** e o DWA com parâmetros padrão **26,70 s**. O paper não reporta taxa de sucesso. A comparação não é direta, porque o APPLR usa Gazebo e outro sorteio dos 50 mundos de teste. A métrica S_BARN segue a regra da 3ª edição do BARN Challenge (Xiao et al., IEEE RAM 2024; `run.py` oficial): clip em [2 T_opt, 8 T_opt], máximo 0,5.
+**Referência da literatura.** A Tabela I de Xu et al. (APPLR, ICRA 2021, Sec. IV-B) reporta só o tempo médio de travessia, com limite de 50 s, falhas contadas como 50 s + 20 s e 40 tentativas por mundo: nos 50 mundos de teste, APPLR obteve **23,69 s** e o DWA com parâmetros padrão **26,70 s**. O paper não reporta taxa de sucesso. A comparação não é direta, porque o APPLR usa Gazebo e outro sorteio dos 50 mundos de teste. A métrica S_BARN segue a regra da 3ª edição do BARN Challenge (Xiao et al., IEEE RAM 2024; `run.py` oficial): clip em [2 T_opt, 8 T_opt], máximo 0,5. O critério de sucesso também difere: o `run.py` oficial do BARN conta chegada a 1 m do alvo em até 100 s; aqui são 0,35 m (escolha própria) em até 50 s (APPLR).
 
 <p align="center">
   <img src="docs/media/barn/amor_adaptive_weights_barn.png" alt="Figura 8 Adaptada AMOR-Nav no BARN Mundo 200" width="850"/>

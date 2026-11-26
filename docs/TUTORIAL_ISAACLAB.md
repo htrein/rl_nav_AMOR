@@ -41,7 +41,7 @@ O sistema é dividido em camadas:
 
 ### Seleção da Plataforma: Clearpath Jackal
 * **Estabilidade de Contato**: Plataformas diferenciais com rodízio esférico (caster) podem apresentar inconsistências de atrito sob acelerações elevadas em GPU. O Jackal possui tração nas quatro rodas (*skid-steer*), proporcionando contato firme com o solo e dinâmica previsível.
-* **Especificações do Fabricante**: Raio de roda $R = 0.098\text{ m}$ e bitola $L = 0.3755\text{ m}$, com atuadores independentes para as rodas dianteiras e traseiras.
+* **Especificações do Fabricante**: Raio de roda $R = 0.098\text{ m}$ e bitola $L = 0.3755\text{ m}$ (truncamento do `track` = 0,37559 m do URDF `jackal_description`), com atuadores independentes para as rodas dianteiras e traseiras.
 
 ### Relação com a Literatura da ETH Zurich (RSL / Nav-Suite)
 
@@ -202,7 +202,7 @@ uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128 --logger 
 O benchmark **BARN (Benchmark for Autonomous Robot Navigation)** da UT Austin (Perille et al., IEEE SSRR 2020; Xu et al., IEEE ICRA 2021) é instanciado proceduralmente em GPU a partir dos arquivos `grid_0..299.npy` e `path_0..299.npy` (armazenados em `rl_nav/assets/data/barn/BARN_dataset/`), sem necessidade do Gazebo:
 * **Fidelidade Geométrica (Escala $1.0\times$ Jackal)**: Cada célula ocupada corresponde a um cilindro de raio $R = 0.075\text{ m}$ espaçado em $0.15\text{ m}$ ($30 \times 30$ células $= 4.5\text{ m} \times 4.5\text{ m}$). Cilindros internos cercados pelas 8 células vizinhas são filtrados (`is_interior_surrounded`), resultando em um pool máximo de `MAX_BARN_CYLINDERS = 209` colisores cilíndricos estáticos por ambiente (`AssetBaseCfg`, sem adicionar graus de liberdade extras `nv` à matriz de massa do MuJoCo).
 * **Reset Vetorizado em GPU (`mdp.reset_barn_world`)**: Em cada fim de episódio, os cilindros ativos do mundo sorteado (ou fixado via `env.fixed_barn_world_ids`) têm suas transformações atualizadas em lote em `model.shape_transform` ($(x, y, z = 0.51\text{ m})$), enquanto os cilindros excedentes permanecem estacionados fora do alcance do LiDAR em $z = 5.0\text{ m}$.
-* **Divisão de Mundos (APPLR / Xu et al., ICRA 2021)**: 250 de treino e 50 de teste não vistos, sorteados com `numpy.random.default_rng(0).permutation(300)[:50]` (`BARN_TEST_WORLDS` em `barn_loader.py`). Os mundos estão ordenados por dificuldade, então um teste contíguo (`250..299`) seria só o terço mais difícil.
+* **Divisão de Mundos (APPLR / Xu et al., ICRA 2021)**: 250 de treino e 50 de teste não vistos, sorteados com `numpy.random.default_rng(0).permutation(300)[:50]` (`BARN_TEST_WORLDS` em `barn_loader.py`). A dificuldade cresce com o índice como tendência (Spearman entre −0,58 e −0,60 com as métricas de Perille et al.), então um teste contíguo (`250..299`) ficaria concentrado nos mais difíceis.
 * **Estimativa de Tempo de Treinamento**:
   * Com `--num_envs 128`, cada iteração coleta $128 \times 64 = 8.192$ passos.
   * Para $2.000$ iterações ($16{,}38$ milhões de passos), a execução completa em GPU leva aproximadamente **60 minutos** (throughput de $\sim 4.500$ passos/s).

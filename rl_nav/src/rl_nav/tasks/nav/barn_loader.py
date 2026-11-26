@@ -34,8 +34,9 @@ import torch
 BARN_DATASET_URL = "https://www.cs.utexas.edu/~xiao/BARN/BARN_dataset.zip"
 BARN_DATASET_DIR_ENV = "RL_NAV_BARN_DATASET_DIR"
 NUM_BARN_WORLDS = 300
-# Os mundos do BARN estao ordenados por dificuldade crescente (as metricas de Perille et al.
-# caem com o indice), entao um teste contiguo como 250..299 seria so o tercil mais dificil.
+# A dificuldade dos mundos do BARN cresce com o indice como tendencia (Spearman entre -0,58 e
+# -0,60 com as metricas de Perille et al.), entao um teste contiguo como 250..299 ficaria
+# concentrado nos mais dificeis.
 # Como no APPLR (Xu et al., ICRA 2021, Sec. IV-A), os 50 mundos de teste sao sorteados:
 # numpy.random.default_rng(0).permutation(300)[:50], fixados aqui para reprodutibilidade.
 BARN_TEST_WORLDS = (

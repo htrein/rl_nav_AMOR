@@ -245,7 +245,7 @@ class DifferentialDriveVelocityActionCfg(ActionTermCfg):
     """Raio das rodas em metros (Clearpath Jackal = 0.098m)."""
 
     wheel_base: float = 0.3755
-    """Distância entre as rodas em metros (Clearpath Jackal = 0.3755m)."""
+    """Distância entre as rodas em metros (jackal_description: track = 0.37559 m, truncado em 0.3755)."""
 
     min_linear_velocity: float = -0.2
     """Velocidade linear mínima (permite recuo lento para manobra)."""

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 # Analises das avaliacoes no BARN a partir dos CSVs gerados por scripts/tools/eval_barn.py.
 #
-# - Dificuldade: os 300 mundos do BARN estao ordenados por dificuldade crescente (as metricas
-#   de Perille et al., SSRR 2020, caem com o indice), entao os tercis de indice dao as faixas
+# - Dificuldade: as metricas de Perille et al. (SSRR 2020) pioram com o indice do mundo so como
+#   tendencia (Spearman entre -0,58 e -0,60), entao os tercis de indice dao faixas aproximadas
 #   facil/medio/dificil, no espirito da Tab. III do APPLR (Xu et al., ICRA 2021).
 # - Interpretabilidade da HLP: correlacao de Spearman entre o peso de seguranca w1 e a folga
 #   ao chassi, e pesos medios por tercil de folga observada (sem limiares escolhidos a mao).

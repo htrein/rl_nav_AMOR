@@ -8,7 +8,7 @@ from __future__ import annotations
 
 Referencias:
 - Alegre et al., "AMOR", ACM TOG / SIGGRAPH 2025 (Secao 4).
-- Rudin et al., CoRL 2022.
+- Rudin et al., CoRL 2021.
 """
 
 import torch

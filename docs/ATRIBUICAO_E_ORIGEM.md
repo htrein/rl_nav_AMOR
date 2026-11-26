@@ -69,7 +69,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * Configuração de Articulação: `rl_nav/src/rl_nav/tasks/nav/config/jackal/jackal_cfg.py`.
   * Tarefas e Ambientes: `rl_nav/src/rl_nav/tasks/nav/config/jackal/env_cfg.py`, `barn_env_cfg.py`, `barn_hlp_env_cfg.py` e `__init__.py` (`RLNav-Jackal-BARN-HLP-v0`, `RLNav-Jackal-BARN-MOPPO-v0`).
 * **Origem e Fontes Oficiais**:
-  * **Fabricante (Clearpath Robotics)**: Especificações técnicas oficiais do Jackal UGV (raio de roda $r = 0.098\text{ m}$, bitola / *track* $W = 0.3755\text{ m}$, entre-eixos $L = 0.262\text{ m}$, massa nominal $\approx 17\text{ kg}$).
+  * **Fabricante (Clearpath Robotics)**: Especificações técnicas oficiais do Jackal UGV (raio de roda $r = 0.098\text{ m}$, bitola / *track* $W = 0.3755\text{ m}$, truncamento do `track` = 0,37559 m do URDF `jackal_description`, entre-eixos $L = 0.262\text{ m}$, massa nominal $\approx 17\text{ kg}$).
   * **NVIDIA Omniverse / Isaac Sim**: Asset oficial de articulação com sensor LiDAR SICK LMS1xx integrado (`/jackal/base_link/sick_lms1xx_lidar_frame`).
   * **Literatura BARN / APPLR**: Perille et al., "Benchmarking Metric Ground Navigation", IEEE SSRR 2020; Xu et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", IEEE ICRA 2021.
 

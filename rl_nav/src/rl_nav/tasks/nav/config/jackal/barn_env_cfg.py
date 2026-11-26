@@ -248,7 +248,7 @@ class BarnEventCfg:
     )
 
     # Randomizacao de dominio (Tobin et al., IROS 2017): atrito das rodas na faixa usada pelo
-    # legged_gym (Rudin et al., CoRL 2022) e carga extra na base dentro do payload do Jackal.
+    # legged_gym (Rudin et al., CoRL 2021) e carga extra na base dentro do payload do Jackal.
     wheel_friction = EventTerm(
         func=mdp.randomize_rigid_body_material,
         mode="startup",
@@ -353,6 +353,7 @@ class BarnRewardsCfg(RewardsCfg):
 class BarnTerminationsCfg(TerminationsCfg):
     """Terminacoes calibradas para a geometria fisica retangular do Clearpath Jackal (0.43 m x 0.508 m) no BARN."""
 
+    # 0,35 m e escolha propria; o run.py oficial do BARN considera chegada a 1 m do alvo.
     target_reached = DoneTerm(func=mdp.target_reached, params={"threshold": 0.35}, time_out=False)
     collision = DoneTerm(
         func=mdp.obstacle_collision,
