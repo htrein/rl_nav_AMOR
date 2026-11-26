@@ -32,6 +32,7 @@ import numpy as np
 import torch
 
 BARN_DATASET_URL = "https://www.cs.utexas.edu/~xiao/BARN/BARN_dataset.zip"
+BARN_DATASET_DIR_ENV = "RL_NAV_BARN_DATASET_DIR"
 NUM_BARN_WORLDS = 300
 # Os mundos do BARN estao ordenados por dificuldade crescente (as metricas de Perille et al.
 # caem com o indice), entao um teste contiguo como 250..299 seria so o tercil mais dificil.
@@ -102,6 +103,9 @@ def resolve_barn_dataset_dir(custom_dir: str | None = None, auto_download: bool 
             raise FileNotFoundError(f"Dataset BARN nao encontrado em '{custom_dir}'.")
         target_root = custom_dir
         dataset_dir = os.path.join(target_root, "BARN_dataset")
+    elif os.environ.get(BARN_DATASET_DIR_ENV):
+        # Dataset alternativo no formato do BARN (ex.: a arena heterogenea de avaliacao); sem download.
+        return resolve_barn_dataset_dir(os.environ[BARN_DATASET_DIR_ENV], auto_download=False)
     else:
         current_dir = os.path.dirname(os.path.abspath(__file__))
         rl_nav_root = os.path.abspath(os.path.join(current_dir, "../../../.."))

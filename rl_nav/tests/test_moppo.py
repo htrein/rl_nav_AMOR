@@ -517,7 +517,8 @@ def test_barn_objectives_share_task_and_split_differential_terms():
     assert set.intersection(*groups) == set(BARN_TASK_TERMS)
     differential = [g - set(BARN_TASK_TERMS) for g in groups]
     assert all(differential) and sum(len(g) for g in differential) == len(set.union(*differential))
-    reward_terms = {name for name in vars(BarnRewardsCfg()) if not name.startswith("_")}
+    rewards = vars(BarnRewardsCfg())
+    reward_terms = {name for name, term in rewards.items() if not name.startswith("_") and term is not None}
     assert set.union(*groups) == reward_terms
     assert all(BARN_OBJECTIVE_TERM_MAPPING[k][t] == 1.0 for k in BARN_OBJECTIVE_TERM_MAPPING for t in BARN_TASK_TERMS)
 

@@ -20,6 +20,7 @@ from rl_nav.tasks.nav.mdp.actions import DifferentialDriveVelocityActionCfg, HLP
 from .barn_env_cfg import (
     BarnActionsCfg,
     BarnMOPPOObservationsCfg,
+    BarnRewardsCfg,
     JackalBarnEnvCfg,
 )
 from .env_cfg import ActionsCfg
@@ -36,13 +37,27 @@ class BarnHLPActionsCfg:
     )
 
 
+# Multiplica o peso original dos termos de seguranca (regra de escala do AMOR, Sec. 5): |tarefa| / |seguranca| por
+# episodio, 1,39 / 3,64, medidos em 20 iteracoes com escala 1 nos mundos de treino (ver DIARIO_TREINOS).
+HLP_SAFETY_COST_SCALE = 0.38
+
+_LLP_REWARDS = BarnRewardsCfg()
+
+
 @configclass
 class BarnHLPRewardsCfg:
-    """Sem termos no RewardManager: a recompensa da HLP e montada por macro-passo em JackalBarnHLPEnv.
+    """Custo de seguranca da utilidade da HLP: os mesmos termos do objetivo de seguranca da LLP.
 
-    Ela soma o shaping por potencial da distancia restante e os desfechos terminais
-    (metrica BARN no sucesso, -hlp_collision_penalty em falha e -hlp_timeout_penalty em timeout).
+    Os desfechos terminais (metrica BARN no sucesso, -hlp_collision_penalty, -hlp_timeout_penalty) e o
+    shaping por potencial sao somados por macro-passo em JackalBarnHLPEnv.
     """
+
+    safety_penalty = _LLP_REWARDS.safety_penalty.replace(
+        weight=HLP_SAFETY_COST_SCALE * _LLP_REWARDS.safety_penalty.weight
+    )
+    speed_near_obstacle_penalty = _LLP_REWARDS.speed_near_obstacle_penalty.replace(
+        weight=HLP_SAFETY_COST_SCALE * _LLP_REWARDS.speed_near_obstacle_penalty.weight
+    )
 
 
 @configclass

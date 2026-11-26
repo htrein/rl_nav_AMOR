@@ -4,10 +4,10 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""Gravador em lote de GIFs Tri-Pane para os 300 mundos BARN (politica RL puro 30%).
+"""Gravador em lote de GIFs Tri-Pane dos mundos BARN para uma politica hierarquica (HLP + LLP) em RL puro.
 
 Executa a simulacao 3D no Isaac Lab em um unico processo GPU (sem reiniciar o simulador)
-e despacha a composicao dos GIFs Tri-Pane (Mapa 2D A* + Simulacao 3D + Curvas HLP) em
+e despacha a composicao dos GIFs Tri-Pane (caminho de referencia 2D + simulacao 3D + curvas da HLP) em
 paralelo para multiplos workers CPU com blitting.
 """
 
@@ -69,7 +69,7 @@ def main() -> None:
     import torch
     from isaaclab.app import AppLauncher
 
-    parser = argparse.ArgumentParser(description="Gera 300 GIFs Tri-Pane no BARN usando a politica RL puro (30% sucesso).")
+    parser = argparse.ArgumentParser(description="Gera GIFs Tri-Pane no BARN para uma HLP e a LLP sobre a qual ela foi treinada.")
     parser.add_argument("--hlp-checkpoint", type=str, required=True, help="Checkpoint .pt da HLP.")
     parser.add_argument("--llp-checkpoint", type=str, required=True, help="Checkpoint .pt da LLP sobre a qual a HLP foi treinada.")
     parser.add_argument("--output-dir", type=str, default=DEFAULT_OUTPUT_DIR, help="Pasta de saida para os 300 GIFs.")
@@ -116,7 +116,7 @@ def main() -> None:
 
     import rl_nav.tasks.nav.config.jackal  # noqa: F401
     from rl_nav.tasks.nav.barn_hlp_env import JackalBarnHLPEnv
-    from rl_nav.tasks.nav.barn_loader import load_barn_dataset_tensors
+    from rl_nav.tasks.nav.barn_loader import BARN_TEST_WORLDS, load_barn_dataset_tensors
     from rl_nav.tasks.nav.config.jackal.agents.hlp_ppo_cfg import JackalBarnHLPPPORunnerCfg
     from rl_nav.tasks.nav.config.jackal.barn_env_cfg import BarnPhysicsCfg
     from rl_nav.tasks.nav.config.jackal.barn_hlp_env_cfg import JackalBarnHLPEnvCfg
@@ -126,7 +126,7 @@ def main() -> None:
     world_end = max(world_start + 1, min(300, args_cli.world_end))
     worlds = list(range(world_start, world_end))
 
-    print("[INFO] Politica RL Puro (30%):", flush=True)
+    print("[INFO] Politica hierarquica (RL puro):", flush=True)
     print(f"       HLP: {hlp_ckpt}", flush=True)
     print(f"       LLP: {llp_ckpt}", flush=True)
     print(f"[INFO] Pasta de saida: {output_dir}", flush=True)
@@ -294,7 +294,7 @@ def main() -> None:
 
             csv_rows[w] = {
                 "world_id": w,
-                "split": "test" if w >= 250 else "train",
+                "split": "test" if w in BARN_TEST_WORLDS else "train",
                 "outcome": outcome,
                 "duration_s": f"{dur_s:.2f}",
                 "min_clearance_m": f"{min_clr:.3f}",

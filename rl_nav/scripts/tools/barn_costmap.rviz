@@ -1,0 +1,52 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Fixed Frame: odom
+  Displays:
+    - Class: rviz_default_plugins/Map
+      Name: Costmap do robo
+      Enabled: true
+      Color Scheme: costmap
+      Alpha: 0.8
+      Topic:
+        Value: /jackal/online_costmap
+      Update Topic:
+        Value: /jackal/online_costmap_updates
+    - Class: rviz_default_plugins/LaserScan
+      Name: LiDAR
+      Enabled: true
+      Style: Points
+      Size (Pixels): 3
+      Color Transformer: FlatColor
+      Color: 0; 255; 0
+      Topic:
+        Value: /jackal/scan
+    - Class: rviz_default_plugins/Marker
+      Name: Jackal
+      Enabled: true
+      Topic:
+        Value: /jackal/marker
+    - Class: rviz_default_plugins/Path
+      Name: Trajetoria
+      Enabled: true
+      Color: 255; 255; 0
+      Topic:
+        Value: /jackal/path
+    - Class: rviz_default_plugins/PointStamped
+      Name: Objetivo local
+      Enabled: true
+      Radius: 0.1
+      Topic:
+        Value: /jackal/local_goal
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Scale: 70
+      Angle: 0
+      X: 0
+      Y: 0

@@ -92,10 +92,10 @@ def render_world_gif_from_npz(
         bottom=0.09,
     )
 
-    # Painel 1: Planejamento Global A* e Trajetoria 2D
+    # Painel 1: Caminho de referencia do dataset BARN e trajetoria 2D
     ax_map = fig.add_subplot(gs[:, 0])
     ax_map.set_facecolor("#F8FAFC")
-    ax_map.set_title("1. Planejamento Global A* e Trajetoria 2D", fontsize=11.0, fontweight="bold", color="#0F172A", pad=8)
+    ax_map.set_title("1. Caminho de Referencia (BARN) e Trajetoria 2D", fontsize=11.0, fontweight="bold", color="#0F172A", pad=8)
     ax_map.set_xlabel("Lateral X (m)", fontsize=9.5, fontweight="bold", color="#1E293B")
     ax_map.set_ylabel("Longitudinal Y (m)", fontsize=9.5, fontweight="bold", color="#1E293B")
     ax_map.set_xlim(-2.4, 2.4)
@@ -116,7 +116,7 @@ def render_world_gif_from_npz(
         ax_map.add_patch(patches.Circle((cx, cy), 0.075, facecolor="#B91C1C", edgecolor="#7F1D1D", linewidth=0.7, zorder=3))
 
     if len(ref_path) > 0:
-        ax_map.plot(ref_path[:, 0], ref_path[:, 1], color="#0F766E", linestyle="--", linewidth=2.0, alpha=0.9, label="Rota A* (BARN)", zorder=4)
+        ax_map.plot(ref_path[:, 0], ref_path[:, 1], color="#0F766E", linestyle="--", linewidth=2.0, alpha=0.9, label="Caminho de referência (dataset BARN)", zorder=4)
 
     ax_map.scatter([0.0], [-3.5], color="#15803D", marker="o", s=55, zorder=5, label="Partida (0, -3.5)")
     ax_map.add_patch(patches.Circle((0.0, 6.5), 0.35, facecolor="#10B981", edgecolor="#047857", linewidth=1.6, alpha=0.35, zorder=4))
@@ -124,7 +124,7 @@ def render_world_gif_from_npz(
 
     # Placeholders estaticos para legenda (artistas animados nao aparecem no fundo)
     ax_map.plot([], [], color="#1D4ED8", linewidth=2.4, label="Trajetoria Jackal")
-    ax_map.plot([], [], "x", color="#0F172A", markersize=8.5, markeredgewidth=2.2, label="Carrot Point")
+    ax_map.plot([], [], "x", color="#0F172A", markersize=8.5, markeredgewidth=2.2, label="Ponto à frente na referência")
     ax_map.legend(loc="lower left", fontsize=7.8, facecolor="#FFFFFF", edgecolor="#CBD5E1", labelcolor="#0F172A", framealpha=0.94)
 
     # Painel 2: Simulador Isaac Lab 3D

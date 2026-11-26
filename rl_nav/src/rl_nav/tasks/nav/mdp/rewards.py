@@ -234,6 +234,27 @@ def action_conditioned_safety_penalty(
     return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
 
 
+def _normalized_command_history(env: ManagerBasedRLEnv) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Comandos (v, omega) aplicados em t, t-1 e t-2, normalizados pelos limites do controlador."""
+    from rl_nav.tasks.nav.mdp.actions import diff_drive_term
+
+    term = diff_drive_term(env)
+    scale = torch.tensor([term.v_max, term.w_max], device=env.device)
+    return term.processed_actions / scale, term.prev_commands[:, 0] / scale, term.prev_commands[:, 1] / scale
+
+
+def command_rate_l2(env: ManagerBasedRLEnv) -> torch.Tensor:
+    """||u_t - u_{t-1}||^2 do comando aplicado (AMOR, Alegre et al., SIGGRAPH 2025, Tab. 1, r_smooth)."""
+    u_t, u_prev, _ = _normalized_command_history(env)
+    return torch.sum(torch.square(u_t - u_prev), dim=-1)
+
+
+def command_second_difference_l2(env: ManagerBasedRLEnv) -> torch.Tensor:
+    """||u_t - 2 u_{t-1} + u_{t-2}||^2 do comando aplicado (AMOR, Tab. 1, r_smooth); proporcional ao jerk."""
+    u_t, u_prev, u_prev2 = _normalized_command_history(env)
+    return torch.sum(torch.square(u_t - 2.0 * u_prev + u_prev2), dim=-1)
+
+
 def _local_goal(env: ManagerBasedRLEnv) -> torch.Tensor:
     """Objetivo local (1 m) no frame do robo, recalculado se o cache foi invalidado no reset."""
     from rl_nav.tasks.nav.mdp.observations import online_local_goal_in_robot_frame

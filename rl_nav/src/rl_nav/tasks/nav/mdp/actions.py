@@ -49,6 +49,8 @@ class DifferentialDriveVelocityAction(ActionTerm):
 
         self._raw_actions = torch.zeros(self.num_envs, 2, device=self.device)
         self._processed_actions = torch.zeros(self.num_envs, 2, device=self.device)
+        # Comandos (v, omega) aplicados nos dois passos anteriores, para a suavidade de 1a e 2a diferenca.
+        self.prev_commands = torch.zeros(self.num_envs, 2, 2, device=self.device)
         self._wheel_vel_targets = torch.zeros(self.num_envs, self.num_left_wheels + self.num_right_wheels, device=self.device)
 
         self.R = self.cfg.wheel_radius
@@ -77,6 +79,7 @@ class DifferentialDriveVelocityAction(ActionTerm):
 
     def process_actions(self, actions: torch.Tensor):
         self._raw_actions[:] = actions
+        self.prev_commands = torch.stack([self._processed_actions.clone(), self.prev_commands[:, 0]], dim=1)
 
         # Mapeia ação [:, 0] de [-1, 1] para [v_min, v_max]
         u_v = actions[:, 0].clamp(-1.0, 1.0)
@@ -200,6 +203,7 @@ class DifferentialDriveVelocityAction(ActionTerm):
         if env_ids is None:
             self._raw_actions.zero_()
             self._processed_actions.zero_()
+            self.prev_commands.zero_()
             self._wheel_vel_targets.zero_()
             self._recovery_timer.zero_()
             self._stall_timer.zero_()
@@ -207,10 +211,19 @@ class DifferentialDriveVelocityAction(ActionTerm):
         else:
             self._raw_actions[env_ids] = 0.0
             self._processed_actions[env_ids] = 0.0
+            self.prev_commands[env_ids] = 0.0
             self._wheel_vel_targets[env_ids] = 0.0
             self._recovery_timer[env_ids] = 0.0
             self._stall_timer[env_ids] = 0.0
             self._recovery_yaw_bias[env_ids] = 0.0
+
+
+def diff_drive_term(env: ManagerBasedEnv) -> DifferentialDriveVelocityAction | None:
+    """Termo de acao diferencial do ambiente; no ambiente da HLP ele fica fora do ActionManager (env.diff_drive)."""
+    action_manager = getattr(env, "action_manager", None)
+    if action_manager is not None and "diff_drive" in action_manager.active_terms:
+        return action_manager.get_term("diff_drive")
+    return getattr(env, "diff_drive", None)
 
 
 @configclass

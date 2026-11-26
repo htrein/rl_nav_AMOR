@@ -22,11 +22,12 @@ class JackalMOPPORunnerCfg(PPORunnerCfg):
 BARN_TASK_TERMS = ["progress", "target_reached", "heading_penalty", "alive", "collision_penalty"]
 
 # Escala previa de cada termo diferencial (AMOR, Sec. 5): magnitude media por episodio da tarefa dividida
-# pela do termo, medidas nas iteracoes 3000-3499 da LLP v1 (tarefa +1,45; forward_vel +0,15; seguranca
-# -0,11; suavidade -0,07). No vertice de cada objetivo o termo pesa o mesmo que a tarefa (ver DIARIO_TREINOS).
+# pela do termo, de modo que no vertice de cada objetivo o termo pese o mesmo que a tarefa. Velocidade e
+# seguranca foram medidas nas iteracoes 3000-3499 da LLP v1 (tarefa +1,45; forward_vel +0,15; seguranca -0,11);
+# suavidade, num treino curto de 200 iteracoes da ablacao E2 (ver DIARIO_TREINOS).
 SPEED_SCALE = 9.5
 SAFETY_SCALE = 13.7
-SMOOTHNESS_SCALE = 22.0
+SMOOTHNESS_SCALE = 23.0
 
 BARN_OBJECTIVE_TERM_MAPPING = {
     "0": {**dict.fromkeys(BARN_TASK_TERMS, 1.0), "forward_vel": SPEED_SCALE},
@@ -35,7 +36,11 @@ BARN_OBJECTIVE_TERM_MAPPING = {
         "safety_penalty": SAFETY_SCALE,
         "speed_near_obstacle_penalty": SAFETY_SCALE,
     },
-    "2": {**dict.fromkeys(BARN_TASK_TERMS, 1.0), "action_rate": SMOOTHNESS_SCALE, "spin_penalty": SMOOTHNESS_SCALE},
+    "2": {
+        **dict.fromkeys(BARN_TASK_TERMS, 1.0),
+        "command_rate": SMOOTHNESS_SCALE,
+        "command_second_difference": SMOOTHNESS_SCALE,
+    },
 }
 
 

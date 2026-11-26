@@ -118,6 +118,23 @@ def joint_vel_rel(
     return torch.nan_to_num(j_vel, nan=0.0)
 
 
+def commanded_twist_history(env: ManagerBasedRLEnv) -> torch.Tensor:
+    """Comandos (v, omega) aplicados em t e t-1, normalizados pelos limites do controlador (N, 4).
+
+    A recompensa de suavidade de segunda diferenca depende desses dois comandos; sem eles na observacao
+    ela dependeria de um estado que a politica nao ve.
+    """
+    from rl_nav.tasks.nav.mdp.actions import diff_drive_term
+
+    term = diff_drive_term(env)
+    if term is None:
+        # No ambiente da HLP o termo diferencial e criado depois do ObservationManager, que chama esta
+        # funcao uma vez na construcao para medir a dimensao.
+        return torch.zeros(env.num_envs, 4, device=env.device)
+    scale = torch.tensor([term.v_max, term.w_max], device=env.device)
+    return torch.cat([term.processed_actions / scale, term.prev_commands[:, 0] / scale], dim=-1)
+
+
 def preference_vector(
     env: ManagerBasedRLEnv,
     num_objectives: int = 3,

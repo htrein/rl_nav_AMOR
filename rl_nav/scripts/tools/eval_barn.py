@@ -62,6 +62,9 @@ parser.add_argument(
 )
 parser.add_argument("--step_log", action="store_true", help="Salva um CSV por passo de controle (velocidades, folga e w_t)")
 parser.add_argument(
+    "--macro_decimation", type=int, default=None, help="Passos da LLP por decisao da HLP; use o mesmo valor do treino"
+)
+parser.add_argument(
     "--output_dir",
     type=str,
     default=None,
@@ -91,10 +94,11 @@ from rl_nav.tasks.nav.mdp.terminations import episode_outcome
 from rl_nav.tasks.nav.config.jackal.agents.hlp_ppo_cfg import JackalBarnHLPPPORunnerCfg
 from rl_nav.tasks.nav.config.jackal.agents.moppo_cfg import JackalBarnMOPPORunnerCfg
 from rl_nav.tasks.nav.config.jackal.agents.rsl_rl_ppo_cfg import JackalBarnPPORunnerCfg
-from rl_nav.tasks.nav.config.jackal.barn_env_cfg import BarnPhysicsCfg, JackalBarnEnvCfg, JackalBarnMOPPOEnvCfg
+from rl_nav.tasks.nav.config.jackal.barn_env_cfg import BarnPhysicsCfg, JackalBarnMOPPOEnvCfg, JackalBarnPPOEnvCfg
 from rl_nav.tasks.nav.config.jackal.barn_hlp_env_cfg import JackalBarnHLPEnvCfg
 from rl_nav.tasks.nav.mdp.clearance import compute_lidar_clearance_to_footprint
 from rl_nav.utils.motion_metrics import MotionStats
+from rl_nav.tasks.nav.mdp.actions import diff_drive_term
 
 
 def git_revision() -> str:
@@ -159,7 +163,7 @@ def main() -> None:
     elif is_moppo:
         env_cfg = JackalBarnMOPPOEnvCfg()
     else:
-        env_cfg = JackalBarnEnvCfg()
+        env_cfg = JackalBarnPPOEnvCfg()
 
     env_cfg.scene.num_envs = num_envs
     env_cfg.seed = args_cli.seed
@@ -173,6 +177,8 @@ def main() -> None:
     drive_cfg.enable_recovery = args_cli.enable_dwa
     if is_hlp:
         env_cfg.llp_checkpoint_path = os.path.abspath(args_cli.llp_checkpoint)
+        if args_cli.macro_decimation is not None:
+            env_cfg.macro_decimation = args_cli.macro_decimation
     if args_cli.friction is not None:
         friction_params = env_cfg.events.wheel_friction.params
         friction_params["static_friction_range"] = (args_cli.friction, args_cli.friction)
@@ -236,21 +242,27 @@ def main() -> None:
         ep_success = torch.zeros(num_envs, device=args_cli.device, dtype=torch.bool)
         ep_collided = torch.zeros(num_envs, device=args_cli.device, dtype=torch.bool)
         ep_time_s = torch.zeros(num_envs, device=args_cli.device)
+        # Suavidade sobre o comando aplicado, que e o que a politica controla; a velocidade medida da base
+        # carrega a vibracao do contato roda-chao do skid-steer e fica como metrica secundaria.
         motion = MotionStats(num_envs, dt_s=env.step_dt, device=args_cli.device)
+        measured_motion = MotionStats(num_envs, dt_s=env.step_dt, device=args_cli.device)
         pref_sum = torch.zeros(num_envs, 3, device=args_cli.device)
         running = torch.ones(num_envs, device=args_cli.device, dtype=torch.bool)
         step_rows = []
 
         def sample_motion(mask: torch.Tensor) -> None:
             vel = torch.stack([robot.data.root_lin_vel_b.torch[:, 0], robot.data.root_ang_vel_b.torch[:, 2]], dim=-1)
+            command = diff_drive_term(env).processed_actions[:, :2]
             # Sem obstaculo ao alcance a folga e indefinida; vale o alcance maximo do LiDAR.
             max_range = lidar.cfg.max_distance
             clearance = torch.nan_to_num(compute_lidar_clearance_to_footprint(lidar, robot), nan=max_range).clamp(max=max_range)
-            motion.update(vel, clearance, mask)
+            motion.update(command, clearance, mask)
+            measured_motion.update(vel, clearance, mask)
             w_t = env.preference_action.processed_actions if is_hlp else None
             if w_t is not None:
                 pref_sum[mask] += w_t[mask]
             if args_cli.step_log:
+                local_y = robot.data.root_pos_w.torch[:, 1] - env.scene.env_origins[:, 1]
                 for i in mask[:valid_count].nonzero().flatten().tolist():
                     row = {
                         "world_idx": batch_slice[i],
@@ -259,6 +271,7 @@ def main() -> None:
                         "v_mps": round(float(vel[i, 0]), 4),
                         "omega_radps": round(float(vel[i, 1]), 4),
                         "clearance_m": round(float(clearance[i]), 4),
+                        "y_m": round(float(local_y[i]), 3),
                     }
                     if w_t is not None:
                         row.update({f"w{k}": round(float(w_t[i, k]), 4) for k in range(3)})
@@ -330,6 +343,8 @@ def main() -> None:
                 "nav_metric": round(nav_score, 4),
                 "rms_jerk_lin": round(float(motion.rms_jerk()[i, 0]), 4),
                 "rms_jerk_ang": round(float(motion.rms_jerk()[i, 1]), 4),
+                "rms_jerk_lin_medido": round(float(measured_motion.rms_jerk()[i, 0]), 4),
+                "rms_jerk_ang_medido": round(float(measured_motion.rms_jerk()[i, 1]), 4),
                 "low_clearance_frac": round(float(motion.low_clearance_fraction()[i]), 4),
             })
             if is_hlp:
@@ -354,7 +369,8 @@ def main() -> None:
         writer.writerows(records)
 
     def mean_of(key: str) -> float:
-        return round(float(np.mean([r[key] for r in records])), 4)
+        # A velocidade medida da base pode vir NaN do simulador em tentativas isoladas; elas ficam de fora.
+        return round(float(np.nanmean([r[key] for r in records])), 4)
 
     summary = {
         "task": args_cli.task,
@@ -377,6 +393,8 @@ def main() -> None:
         "avg_barn_nav_metric": mean_of("nav_metric"),
         "avg_rms_jerk_lin": mean_of("rms_jerk_lin"),
         "avg_rms_jerk_ang": mean_of("rms_jerk_ang"),
+        "avg_rms_jerk_lin_medido": mean_of("rms_jerk_lin_medido"),
+        "avg_rms_jerk_ang_medido": mean_of("rms_jerk_ang_medido"),
         "avg_low_clearance_frac": mean_of("low_clearance_frac"),
     }
 

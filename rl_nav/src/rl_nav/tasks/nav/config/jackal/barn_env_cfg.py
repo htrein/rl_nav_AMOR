@@ -61,6 +61,7 @@ from .env_cfg import (
     RewardsCfg,
     TerminationsCfg,
 )
+from .agents.moppo_cfg import BARN_OBJECTIVE_TERM_MAPPING
 from .jackal_cfg import JACKAL_CFG
 
 
@@ -291,6 +292,7 @@ class BarnObservationsCfg(ObservationsCfg):
         lidar = ObsTerm(func=mdp.lidar_distances, params={"max_range": 2.0})
         last_action = ObsTerm(func=mdp.last_action)
         local_goal = ObsTerm(func=mdp.online_local_goal_in_robot_frame)
+        commanded_twist = ObsTerm(func=mdp.commanded_twist_history)
 
     @configclass
     class CriticCfg(ObsGroup):
@@ -323,8 +325,12 @@ class BarnRewardsCfg(RewardsCfg):
     forward_vel = RewTerm(func=mdp.local_goal_forward_velocity, weight=1.5)
     heading_penalty = RewTerm(func=mdp.local_goal_heading_penalty, weight=-1.5)
     target_reached = RewTerm(func=mdp.target_reached_bonus, params={"threshold": 0.35}, weight=150.0)
-    spin_penalty = RewTerm(func=mdp.angular_velocity_penalty, weight=-0.45)
-    action_rate = RewTerm(func=mdp.action_rate_l2, weight=-0.25)
+    # Pesos relativos de r_smooth do robo no AMOR (Alegre et al., SIGGRAPH 2025, Tab. 1): 1,5 e 0,45.
+    command_rate = RewTerm(func=mdp.command_rate_l2, weight=-1.5)
+    command_second_difference = RewTerm(func=mdp.command_second_difference_l2, weight=-0.45)
+    # Suavidade herdada de RewardsCfg, substituida pelos dois termos acima (o RewardManager ignora termos None).
+    spin_penalty = None
+    action_rate = None
     safety_penalty = RewTerm(
         func=mdp.action_conditioned_safety_penalty,
         params={"safety_margin": 0.25, "horizon_s": 0.8, "num_samples": 4},
@@ -366,6 +372,8 @@ class BarnActionsCfg(ActionsCfg):
         wheel_radius=0.098,
         wheel_base=0.3755,
         min_linear_velocity=0.0,
+        # Sem fonte oficial para 1,0 m/s: o jackal_navigation usa 0,5 m/s e a especificacao do Jackal e 2,0 m/s
+        # (ver DIARIO_TREINOS e as limitacoes no README).
         max_linear_velocity=1.0,
         max_angular_velocity=1.5,
         max_linear_acceleration=1.5,
@@ -404,3 +412,26 @@ class JackalBarnMOPPOEnvCfg(JackalBarnEnvCfg):
 
     observations: BarnMOPPOObservationsCfg = BarnMOPPOObservationsCfg()
     events: BarnMOPPOEventCfg = BarnMOPPOEventCfg()
+
+
+@configclass
+class JackalBarnPPOEnvCfg(JackalBarnEnvCfg):
+    """Baseline PPO: recompensa vetorial do MOPPO escalarizada com pesos medios fixos w_i = 1/m.
+
+    E a comparacao do AMOR (Alegre et al., SIGGRAPH 2025, Sec. 7.2). Cada termo recebe seu peso vezes a
+    media, entre os objetivos, da escala previa com que entra em cada um (zero onde nao entra).
+    """
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        mapping = BARN_OBJECTIVE_TERM_MAPPING
+        for name in self.rewards.__dict__:
+            term = getattr(self.rewards, name)
+            if not isinstance(term, RewTerm):
+                continue
+            scales = [objective_terms.get(name, 0.0) for objective_terms in mapping.values()]
+            if not any(scales):
+                raise ValueError(
+                    f"Termo de recompensa '{name}' nao entra em nenhum objetivo de BARN_OBJECTIVE_TERM_MAPPING."
+                )
+            term.weight *= sum(scales) / len(mapping)

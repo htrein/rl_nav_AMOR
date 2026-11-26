@@ -5,6 +5,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 import argparse
+import inspect
 import json
 import os
 import shutil
@@ -50,6 +51,8 @@ from rl_nav.tasks.nav.config.jackal.agents.hlp_ppo_cfg import JackalBarnHLPPPORu
 from rl_nav.tasks.nav.config.jackal.barn_env_cfg import BarnPhysicsCfg
 from rl_nav.tasks.nav.config.jackal.barn_hlp_env_cfg import JackalBarnHLPEnvCfg
 from rl_nav.tasks.nav.mdp.clearance import compute_directional_clearances, compute_lidar_clearance_to_footprint
+from rl_nav.tasks.nav.mdp.observations import online_local_goal_in_robot_frame
+from rl_nav.tasks.nav.planner import inflate
 
 
 def main():
@@ -88,7 +91,7 @@ def main():
                 "/clock /tf /tf_static /jackal/cmd_vel /jackal/raw_cmd_vel /jackal/odom /jackal/scan "
                 "/jackal/hlp_preference /jackal/reference_path /jackal/path "
                 "/jackal/target /jackal/local_goal /jackal/clearance /jackal/clearance_dir "
-                "/jackal/costmap /jackal/status /jackal/marker"
+                "/jackal/costmap /jackal/online_costmap /jackal/status /jackal/marker"
             )
             print(f"[INFO] Iniciando gravador ros2 bag em: {bag_path}")
             bag_proc = subprocess.Popen(["bash", "-c", bag_cmd])
@@ -157,6 +160,9 @@ def main():
         "status": [],
     }
     viz = env.sim.visualizers[0] if getattr(env.sim, "visualizers", None) else None
+    # O termo de observacao usa os valores padrao da funcao; le-los daqui evita duplicar a geometria da grade.
+    costmap_params = {k: v.default for k, v in inspect.signature(online_local_goal_in_robot_frame).parameters.items()}
+    micro_steps = 0
 
     if args_cli.record_video:
         import imageio
@@ -168,7 +174,7 @@ def main():
         print(f"[INFO] Gravacao de video 3D habilitada em: {video_path}")
 
     def micro_step_callback(llp_action, succ=None, coll=None, time_out=None):
-        nonlocal last_micro_time, video_writer
+        nonlocal last_micro_time, video_writer, micro_steps
         t_now = time.time()
         sim_time = env._elapsed_time_s[0].item()
         pos = (robot.data.root_pos_w.torch[0, :3] - env.scene.env_origins[0, :3]).cpu().numpy().tolist()
@@ -229,6 +235,20 @@ def main():
             if not sent_static_map[0]:
                 payload["cylinders"] = cyl_xy
                 sent_static_map[0] = True
+            if micro_steps % costmap_params["replan_period_steps"] == 0:
+                occupied = env._barn_costmap_occupancy[:1]
+                resolution_m = costmap_params["resolution_m"]
+                inflated = inflate(occupied, costmap_params["inflation_radius_m"], resolution_m)[0]
+                # Codigos do costmap_2d em OccupancyGrid: 100 = obstaculo, 99 = raio inscrito, 0 = livre.
+                costs = (inflated.int() * 99).masked_fill(occupied[0], 100)
+                payload["online_costmap"] = {
+                    "origin": costmap_params["origin_xy"],
+                    "resolution": resolution_m,
+                    "width": costs.shape[1],
+                    "height": costs.shape[0],
+                    "data": costs.flatten().tolist(),
+                }
+            micro_steps += 1
             try:
                 client_sock.sendto(json.dumps(payload).encode("utf-8"), relay_addr)
             except OSError:

@@ -72,6 +72,19 @@ def build_costmap_msg(cylinders_xy, stamp):
     return msg
 
 
+def build_online_costmap_msg(costmap, stamp):
+    msg = OccupancyGrid()
+    msg.header.stamp = stamp
+    msg.header.frame_id = "odom"
+    msg.info.resolution = costmap["resolution"]
+    msg.info.width = costmap["width"]
+    msg.info.height = costmap["height"]
+    msg.info.origin.position.x, msg.info.origin.position.y = map(float, costmap["origin"])
+    msg.info.origin.orientation.w = 1.0
+    msg.data = costmap["data"]
+    return msg
+
+
 def main():
     rclpy.init()
     node = rclpy.create_node("jackal_barn_relay")
@@ -89,6 +102,7 @@ def main():
     pub_clearance = node.create_publisher(Float32, "/jackal/clearance", 10)
     pub_clearance_dir = node.create_publisher(Vector3, "/jackal/clearance_dir", 10)
     pub_costmap = node.create_publisher(OccupancyGrid, "/jackal/costmap", 10)
+    pub_online_costmap = node.create_publisher(OccupancyGrid, "/jackal/online_costmap", 10)
     pub_status = node.create_publisher(String, "/jackal/status", 10)
     pub_marker = node.create_publisher(Marker, "/jackal/marker", 10)
 
@@ -354,6 +368,9 @@ def main():
             if "cylinders" in msg_dict:
                 cmap_msg = build_costmap_msg(msg_dict["cylinders"], stamp)
                 pub_costmap.publish(cmap_msg)
+
+            if "online_costmap" in msg_dict:
+                pub_online_costmap.publish(build_online_costmap_msg(msg_dict["online_costmap"], stamp))
 
             # 10. Status
             if "status" in msg_dict:

@@ -174,6 +174,7 @@ def test_differential_drive_velocity_action_mapping():
     action_term.num_right_wheels = 2
     action_term._raw_actions = torch.zeros((2, 2), dtype=torch.float32)
     action_term._processed_actions = torch.zeros((2, 2), dtype=torch.float32)
+    action_term.prev_commands = torch.zeros((2, 2, 2), dtype=torch.float32)
     action_term._wheel_vel_targets = torch.zeros((2, 4), dtype=torch.float32)
 
     # Acao maxima [1.0, 0.0] -> v = 0.75, w = 0.0
@@ -502,3 +503,14 @@ def test_hlp_trains_without_curriculum():
     assert JackalBarnMOPPOEnvCfg().events.reset_barn_obstacles.params["curriculum_steps"] > 0
     assert JackalBarnHLPEnvCfg().events.reset_barn_obstacles.params["curriculum_steps"] == 0
 
+
+def test_hlp_utility_includes_llp_safety_cost():
+    from rl_nav.tasks.nav.config.jackal.barn_env_cfg import BarnRewardsCfg
+    from rl_nav.tasks.nav.config.jackal.barn_hlp_env_cfg import HLP_SAFETY_COST_SCALE, JackalBarnHLPEnvCfg
+
+    llp = BarnRewardsCfg()
+    hlp = JackalBarnHLPEnvCfg().rewards
+    for name in ("safety_penalty", "speed_near_obstacle_penalty"):
+        assert getattr(hlp, name).func is getattr(llp, name).func
+        assert getattr(hlp, name).params == getattr(llp, name).params
+        assert getattr(hlp, name).weight == HLP_SAFETY_COST_SCALE * getattr(llp, name).weight
