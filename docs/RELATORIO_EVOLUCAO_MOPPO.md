@@ -1,5 +1,7 @@
 # Relatório de Auditoria e Evolução Experimental do MOPPO (AMOR-Nav)
 
+> **Documento histórico.** Descreve versões anteriores do ambiente e da política, com configurações e números que não correspondem ao código atual nem têm arquivo de avaliação. A política e os resultados atuais estão no `README.md` (Seção 4, item 7) e o histórico das rodadas em `docs/DIARIO_TREINOS.md`.
+
 **Data de Registro:** 05 de Outubro de 2026  
 **Hardware de Execução:** NVIDIA GeForce RTX 5070 (12 GB VRAM)  
 **Ambiente de Simulação:** NVIDIA Isaac Lab 3.0 / Omniverse Newton MJWarp  

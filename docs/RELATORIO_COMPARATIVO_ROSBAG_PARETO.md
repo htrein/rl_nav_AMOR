@@ -1,5 +1,7 @@
 # Relatório Comparativo de Rosbags: Extremos de Pareto no MOPPO
 
+> **Documento histórico.** Descreve versões anteriores do ambiente e da política, com configurações e números que não correspondem ao código atual nem têm arquivo de avaliação. A política e os resultados atuais estão no `README.md` (Seção 4, item 7) e o histórico das rodadas em `docs/DIARIO_TREINOS.md`.
+
 Este relatório documenta os ensaios experimentais e a validação quantitativa em ROS 2 da política multiobjetivo MOPPO (*Multi-Objective Proximal Policy Optimization*) treinada para o robô Clearpath Jackal no Isaac Lab (solver Newton / Mujoco-Warp).
 
 Foram gravadas e analisadas três rosbags independentes sob duração idêntica (~60 segundos cada), avaliando o comportamento cinemático e a estabilidade da navegação nos três vértices da frente de Pareto:

@@ -430,3 +430,389 @@ O treino muda bastante o w escolhido, mas quase não muda o desfecho. Só em 18 
 1. Redefinir o objetivo de segurança, com fonte, para que w₁ alto signifique reduzir a velocidade conforme a folga, em vez de evitar a aproximação.
 2. Tratar os impasses (ré curta ou recuperação, com fonte).
 3. Retreinar a LLP, medir a resposta a w (vértices e varredura de Pareto) e só então a HLP.
+
+## Varredura do simplex da LLP v6 seed 1 (2026-11-25, 20h50–21h33)
+
+Grade de passo 0,25 (15 pontos, vértices incluídos), 10 execuções por mundo nos 50 mundos de teste, seed 1, mesmo protocolo do `eval_barn.py`.
+- Script: `rl_nav/logs/pipeline_logs/run_pareto_v6.sh`.
+- Saída: `rl_nav/logs/barn_eval/pareto_v6_s1/` (a tabela consolidada está em `tabela.csv`).
+- O `pareto_sweep_barn.py` não foi usado: faz uma execução por mundo, sem seed, e não mede suavidade nem folga.
+
+**Amplitude ao longo do simplex** (máximo − mínimo entre os 15 pontos):
+
+| Métrica | Faixa |
+|---|---|
+| Sucesso | 47,4% a 55,0% |
+| Colisão | 27,6% a 39,0% |
+| Timeout | 10,2% a 25,0% |
+| Velocidade média nos sucessos | 0,94 a 1,01 m/s |
+| Jerk angular RMS | 72,1 a 82,0 rad/s³ |
+| Fração do tempo com folga < 0,10 m | 4,9% a 8,4% |
+
+**Correlação de cada peso com as métricas** (Pearson, 15 pontos):
+
+| Peso | Sucesso | Colisão | Timeout | Jerk angular | Folga < 0,10 m |
+|---|---|---|---|---|---|
+| w₀ (velocidade) | +0,82 | +0,30 | −0,59 | +0,26 | +0,78 |
+| w₁ (segurança) | −0,48 | −0,94 | +0,95 | −0,85 | −0,69 |
+| w₂ (suavidade) | −0,34 | +0,65 | −0,37 | +0,60 | −0,09 |
+
+**Leitura.**
+1. **A LLP responde a w, mas pouco.** O sucesso varia 7,6 pp em todo o simplex, e a velocidade nos sucessos quase não muda. A fronteira de Pareto é estreita.
+2. **w₁ troca colisão por timeout quase um a um.** Do vértice de suavidade ao de segurança, a colisão cai 11 pp e o timeout sobe 12 pp. Confirma que o objetivo de segurança atua como freio.
+3. **O objetivo de suavidade não produz suavidade.** Aumentar w₂ aumenta o jerk angular. O menor jerk vem de w₁ alto, provavelmente porque o robô fica mais tempo parado. Os termos `action_rate` e `spin_penalty`, com a escala prévia atual, não se traduzem em movimento mais suave.
+4. **O melhor sucesso é o do vértice de velocidade (55,0%).** Isso não muda a escolha de nada: é só leitura do conjunto de teste.
+
+**Problema encontrado na métrica de jerk.** Em `w = (0,5; 0,5; 0)`, 3 das 500 tentativas (mundos 140, 199 e 255, todas timeout) têm jerk NaN, porque a velocidade da base lida do simulador vira NaN. A média do resumo fica NaN. Falta investigar se é instabilidade da física Newton nesses casos e tratar o NaN na agregação.
+
+**Implicação.** Além do objetivo de segurança, o de suavidade também precisa ser revisto. A nova LLP deve ser verificada com esta mesma varredura.
+
+## Revisão dos objetivos da LLP (2026-11-25, noite)
+
+**Magnitude por termo** no fim do treino da LLP v6 seed 1 (iterações ≥ 2300; `Episode_Reward` do Isaac Lab, soma por episódio dividida pela duração máxima):
+
+| Termo | Valor |
+|---|---|
+| progress | +0,953 |
+| target_reached | +1,128 |
+| heading_penalty | −0,052 |
+| alive | −0,052 |
+| collision_penalty | −0,039 |
+| forward_vel | +0,181 |
+| safety_penalty | −0,068 |
+| speed_near_obstacle_penalty | −0,018 |
+| action_rate | −0,017 |
+| spin_penalty | −0,004 |
+
+Com as escalas prévias atuais, no vértice de cada objetivo o termo próprio vale em relação à tarefa (≈ +1,94):
+- velocidade: +1,72;
+- segurança: −1,18;
+- suavidade: −0,46.
+
+**Causa 1: o objetivo de velocidade duplica a tarefa.**
+- `forward_vel` = max(v, 0)·max(cos θ, 0) e `progress` = v·cos θ. Como v ≥ 0, os dois são iguais sempre que o robô aponta para o objetivo local.
+- A velocidade média nos sucessos já está em 0,94–1,01 m/s, colada em v_max = 1,0 m/s.
+- Não há conflito para w₀ arbitrar.
+
+**Causa 2: o objetivo de segurança premia não entrar na passagem.**
+- `action_conditioned_safety_penalty` pune só o aumento do risco projetado (`clamp(futuro − atual, 0)`). Atravessar uma fresta tem custo líquido positivo, porque a redução do risco na saída não é creditada. Ficar parado tem custo zero.
+- A varredura mostra o efeito: w₁ troca colisão por timeout quase um a um.
+- As constantes (margem 0,25 m, horizonte 0,8 s, pesos −2,5 e −3,0, rampa de velocidade segura 0,25–1,0 m/s) não têm fonte.
+
+**Causa 3: o objetivo de suavidade quase não age.**
+- `spin_penalty` pune |ω|², ou seja, o giro em si, não a variação. Contribui −0,004 e, na varredura, w₂ aumenta a colisão (+0,65 de correlação), coerente com desestimular a curva.
+- `action_rate` pune a variação da ação bruta, antes do clamp em [−1, 1] e do limitador de aceleração. Não age sobre o comando aplicado.
+- O AMOR (Tab. 1) usa a primeira e a segunda diferença da ação (escalas 1,5 e 0,45 no robô). A segunda diferença, que é proporcional ao jerk do comando, não existe aqui.
+
+**Causa 4: a métrica de jerk mede ruído do contato.**
+- O jerk RMS calculado da velocidade medida da base cai 83% com média móvel de 0,2 s.
+- A aceleração angular medida chega a 7,6 rad/s² no percentil 99, três vezes o limite do controlador (2,5).
+- Jerk sobre o comando aplicado (`diff_drive.processed_actions`, mesmo protocolo, 10 execuções por mundo; `rl_nav/logs/barn_eval/diag_jerk_comando/`):
+
+| Vértice | Linear (m/s³) | Angular (rad/s³) |
+|---|---|---|
+| Velocidade | 10,8 | 26,4 |
+| Segurança | 10,1 | 23,2 |
+| Suavidade | 10,2 | 25,8 |
+
+O vértice de suavidade não é mais suave que o de velocidade nem no comando. A causa 3 se confirma independentemente da métrica.
+
+**Consequência.** Dos três objetivos, só o de segurança muda algo, e na direção errada. A fronteira de Pareto estreita e a HLP sem efeito decorrem disso.
+
+## Rodada v7: objetivos redefinidos (iniciada em 2026-11-25, ~22h40)
+
+**Mudanças:**
+- **Velocidade máxima:** `max_linear_velocity` passa de 1,0 para 2,0 m/s, a velocidade máxima de especificação do Jackal (Clearpath, página do produto, "Tech Specs": 2,0 m/s).
+- **Segurança:** termo único `dwa_speed_excess` = max(0, v − √(2·dist·v̇_b))², a condição translacional das velocidades admissíveis do DWA (Fox, Burgard e Thrun, IEEE RAM 1997, Sec. 4.1, Eq. 14; texto conferido no PDF).
+  - `dist` é a distância no arco comandado até a pegada tocar um impacto do LiDAR; sem contato no arco, é infinita (Sec. 4.2).
+  - v̇_b = 1,5 m/s², a desaceleração do próprio controlador.
+  - O horizonte é v_max / v̇_b = 1,33 s, com uma pose por passo de controle (34 poses).
+  - Saem `safety_penalty` e `speed_near_obstacle_penalty`.
+- **Suavidade:** `command_rate` (‖u_t − u_{t−1}‖², peso 1,5) e `command_second_difference` (‖u_t − 2u_{t−1} + u_{t−2}‖², peso 0,45), sobre o comando aplicado normalizado por (v_max, ω_max).
+  - Os pesos relativos são os de `r_smooth` do robô no AMOR (Tab. 1).
+  - Saem `spin_penalty` e `action_rate`.
+- **Observação:** `commanded_twist` traz u_t e u_{t−1} (+4 dimensões), para que a recompensa de segunda diferença dependa só do estado observado.
+- **PPO:** passa a ser a recompensa vetorial escalarizada com w_i = 1/3, a comparação do AMOR (Sec. 7.2) (`JackalBarnPPOEnvCfg`). Antes usava os pesos crus, que não correspondiam a nenhum w.
+- **Avaliação:** o jerk passa a ser calculado sobre o comando aplicado. O jerk medido na base fica como `*_medido`, e as médias ignoram NaN.
+- **Testes:** `tests/test_objetivos.py` (7 testes), e mais 3 testes existentes atualizados.
+
+**Validação rápida antes do treino completo.**
+- **Treino:** LLP v7 com 800 iterações, seed 1.
+- **Referência:** a LLP v6 na mesma iteração 800 (`model_800.pt`), avaliada a partir de uma cópia congelada do código v6. Os dois lados usam o mesmo orçamento e o mesmo currículo.
+- **Avaliação:** os 3 vértices, 5 execuções por mundo, 50 mundos de teste, jerk sobre o comando nos dois lados.
+
+**Critério fixado antes de ver o resultado.** A v7 segue para o treino completo só se cumprir os três:
+1. **Segurança vira cautela:** do vértice de velocidade ao de segurança, a colisão cai e o timeout sobe menos que a colisão cai. Na v6, w₁ trocava os dois um a um.
+2. **Velocidade tem efeito:** a velocidade média nos sucessos do vértice de velocidade fica pelo menos 0,2 m/s acima da do vértice de segurança.
+3. **Suavidade tem efeito:** o jerk angular do comando no vértice de suavidade fica pelo menos 15% abaixo do vértice de velocidade. Na v6 a diferença foi de 2%.
+
+**Escalas prévias.** A regra é a mesma (no vértice, o termo pesa o mesmo que a tarefa), mas os termos são novos. As magnitudes vêm de um treino curto de 200 iterações com as escalas antigas (`run_name` `v7_escalas`).
+
+Limitação: um treino curto, ainda no currículo, mede magnitudes de uma política inicial, e não da política final como na v1.
+
+**Escalas medidas** (iterações 150–199 de `v7_escalas`; tarefa +0,748): SPEED_SCALE = 6,6, SAFETY_SCALE = 260 e SMOOTHNESS_SCALE = 490.
+
+**Resultado da validação** (3 vértices, 5 execuções por mundo, 50 mundos de teste; `rl_nav/logs/barn_eval/validacao_rapida/`). Valores em sucesso / colisão / timeout, depois velocidade nos sucessos e jerk angular do comando:
+
+| | Velocidade | Segurança | Suavidade |
+|---|---|---|---|
+| v6, it. 800 | 47,6 / 40,8 / 11,6%; 1,02 m/s; 26,0 | 46,0 / 38,4 / 15,6%; 0,97 m/s; 24,9 | 50,4 / 38,8 / 10,8%; 1,00 m/s; 26,4 |
+| v7, it. 800 | 35,6 / 62,4 / 2,0%; 1,81 m/s; 45,2 | 40,8 / 45,2 / 14,0%; 1,65 m/s; 42,5 | 31,6 / 66,8 / 1,6%; 1,84 m/s; 45,8 |
+| v7, it. 2100 | 40,4 / 59,6 / 0,0%; 1,82 m/s; 49,0 | 46,0 / 50,8 / 3,2%; 1,60 m/s; 48,0 | 39,2 / 60,8 / 0,0%; 1,80 m/s; 47,2 |
+
+A iteração 2100 é uma continuação a partir da 800, sem currículo, porque o contador do currículo reinicia ao retomar o treino.
+
+Na primeira tentativa de continuação, `agent.resume` e `agent.load_run` não tiveram efeito nesta versão do Isaac Lab e o treino começou do zero. Ela foi interrompida. A retomada correta usa `--checkpoint <caminho>`.
+
+**Critérios:**
+
+| Critério | v6, it. 800 | v7, it. 800 | v7, it. 2100 |
+|---|---|---|---|
+| 1. Segurança como cautela | falha (colisão −2,4 pp, timeout +4,0) | passa (−17,2 / +12,0) | passa (−8,8 / +3,2) |
+| 2. Δv ≥ 0,2 m/s | falha (0,04) | falha (0,16) | passa (0,22) |
+| 3. Jerk ≥ 15% menor | falha (+1,9%) | falha (+1,3%) | falha (−3,6%) |
+
+**Leitura.**
+1. **Segurança:** o DWA conserta o objetivo; w₁ passa a trocar colisão por cautela.
+2. **Velocidade:** com v_max = 2,0 o objetivo ganha efeito real.
+3. **Colisão:** a v_max = 2,0 deixa a colisão alta em todos os vértices (51–61%) e o sucesso fica abaixo da v6 (39–46% contra 47–55%). A 1,8 m/s, o LiDAR de 2 m dá ~1,1 s de antecipação, e a distância de parada a 1,5 m/s² é ~1,1 m.
+4. **Suavidade:** continua sem efeito. No fim da validação, o desvio-padrão da ação ainda é 0,44 (v6: 0,20 em 2500 iterações), cerca de 0,66 rad/s de ruído em ω por passo, contra 0,1 rad/s permitido pelo limitador. No treino, o comando vive saturado pelo ruído de exploração, que no RSL-RL é um parâmetro único, igual para todo estado e todo w. A política não tem como ficar mais suave só quando w pede.
+   - A escala não é a causa: ao fim do treino o termo de suavidade pesa −0,46 contra +1,6 da tarefa, o mesmo peso do de segurança (−0,46), que funcionou.
+   - Candidato com fonte: exploração correlacionada no tempo (gSDE; Raffin, Kober e Stulp, CoRL 2021).
+
+**Teste v7b** (iniciado em 2026-11-26, ~0h05): os objetivos da v7 com v_max = 1,0, 800 iterações, e a mesma validação. Serve para separar o efeito dos objetivos do efeito da velocidade máxima. O padrão de v_max foi trocado temporariamente no código, porque o `eval_barn.py` não aceita override. As escalas são as medidas com v_max = 2,0, uma limitação deste teste.
+
+**Resultado da v7b** (objetivos da v7 com v_max = 1,0, 800 iterações; `validacao_rapida/v7b_it800`):
+
+| Vértice | Sucesso | Colisão | Timeout | v nos sucessos | Jerk do comando, angular |
+|---|---|---|---|---|---|
+| Velocidade | 19,6% | 54,4% | 26,0% | 0,66 m/s | 19,1 |
+| Segurança | 17,6% | 43,6% | 38,8% | 1,02 m/s | 16,6 |
+| Suavidade | 10,0% | 56,4% | 33,6% | 0,94 m/s | 16,1 |
+
+**Decisão pela regra fixada:** FALHA. O sucesso médio é 15,7%, contra 48,0% da v6 na iteração 800. O pipeline completo da noite (`run_noite.sh`) não rodou.
+
+**Sinais no treino** (iterações 700–800):
+
+| Métrica | v6 | v7 | v7b |
+|---|---|---|---|
+| Alvo atingido no treino | 0,49 | 0,37 | 0,12 |
+| Desvio-padrão da ação | 0,23 | 0,42 | 0,33 |
+| `heading_penalty` | −0,044 | −0,027 | −0,141 |
+
+A v7b aprende muito mais devagar e perde o alinhamento com o objetivo local.
+
+Como quatro coisas mudaram ao mesmo tempo (segurança, suavidade, observação e escalas), a causa não é identificável. Uma hipótese é a variância introduzida pelas escalas muito grandes (260 e 490), mas não está testada.
+
+## Ablações de uma mudança por vez (iniciadas em 2026-11-26, ~0h55)
+
+Base: código da v6 (commit `1c73cfa`, v_max = 1,0). Cada variante roda numa cópia isolada do código (git worktree no scratchpad), com escala prévia medida pela mesma regra num treino curto de 200 iterações, 800 iterações de treino e os 3 vértices (5 execuções por mundo, jerk sobre o comando). A comparação é com `v6_it800`.
+
+- **E1:** só a segurança muda. `dwa_speed_excess` substitui `safety_penalty` e `speed_near_obstacle_penalty`; suavidade e observação ficam como na v6.
+- **E2:** só a suavidade muda. `command_rate` e `command_second_difference` substituem `spin_penalty` e `action_rate`, e entra a observação `commanded_twist`.
+
+Script: `rl_nav/logs/pipeline_logs/run_ablacoes.sh`. Saídas em `rl_nav/logs/barn_eval/validacao_rapida/abl_e{1,2}_it800`.
+
+**Resultado das ablações** (800 iterações, seed 1; `validacao_rapida/abl_e{1,2}_it800`). Escalas medidas: E1 SAFETY_SCALE = 3700; E2 SMOOTHNESS_SCALE = 23.
+
+| | Velocidade | Segurança | Suavidade | Sucesso médio |
+|---|---|---|---|---|
+| v6 | 47,6 / 40,8 / 11,6%; 1,02 m/s; 26,0 | 46,0 / 38,4 / 15,6%; 0,97 m/s; 24,9 | 50,4 / 38,8 / 10,8%; 1,00 m/s; 26,4 | 48,0% |
+| E1 (só DWA) | 57,2 / 40,8 / 2,0%; 0,94 m/s; 27,7 | 51,2 / 46,0 / 2,8%; 0,94 m/s; 27,8 | 50,4 / 43,6 / 6,0%; 0,94 m/s; 27,3 | 52,9% |
+| E2 (só suavidade AMOR) | 35,2 / 31,6 / 33,2%; 1,02 m/s; 25,3 | 33,2 / 16,4 / 50,4%; 0,98 m/s; 21,2 | 33,6 / 24,0 / 42,4%; 1,01 m/s; 23,5 | 34,0% |
+| v7b (as quatro mudanças) | 19,6 / 54,4 / 26,0% | 17,6 / 43,6 / 38,8% | 10,0 / 56,4 / 33,6% | 15,7% |
+
+Valores em sucesso / colisão / timeout; velocidade nos sucessos; jerk angular do comando.
+
+**Sinais no treino** (iterações 700–800):
+
+| Métrica | v6 | E1 | E2 |
+|---|---|---|---|
+| Alvo atingido | 0,49 | 0,54 | 0,33 |
+| Desvio-padrão da ação | 0,23 | 0,34 | 0,53 |
+| Termo novo, sem escala, por episódio | — | `dwa_speed_excess` −0,0002 | `command_rate` −0,0030, `command_second_difference` −0,0016 |
+
+**Leitura.**
+1. **E1, DWA com v_max = 1,0:** o termo quase nunca dispara. A velocidade admissível √(2·d·1,5) só fica abaixo de 1,0 m/s quando o obstáculo no arco está a menos de 0,33 m, e o termo bruto médio é −0,0002 por episódio. Por isso a escala medida é enorme (3700).
+   - Na prática, E1 é a v6 sem os termos de segurança antigos. O sucesso sobe (52,9% contra 48,0%) e o timeout cai para 2–6%, o que confirma que os termos antigos funcionavam como freio.
+   - O objetivo de segurança fica sem efeito: a colisão no vértice de segurança é maior (46,0% contra 40,8%). O critério 1 falha.
+   - Com v_max = 2,0 (v7), o mesmo termo funcionou, porque a velocidade admissível passa a restringir de fato.
+2. **E2, suavidade do AMOR mais a observação do comando:** é a mudança que derruba o desempenho (sucesso médio −14 pp, timeout de 33–50%) e o desvio-padrão da ação sobe para 0,53.
+   - É também a variante em que w mais muda o comportamento: do vértice de velocidade ao de segurança, a colisão cai de 31,6% para 16,4%, e o jerk angular é 7% menor no vértice de suavidade (16% no de segurança).
+   - O critério 3 (≥ 15%) não passa.
+3. **v7b:** a queda vem principalmente da suavidade do AMOR (E2), somada às escalas medidas com v_max = 2,0, que não valiam para v_max = 1,0.
+
+**Espaço para a HLP no BARN** (ganho máximo de escolher o melhor vértice por mundo, sobre o melhor w fixo). O oráculo por mundo, com seleção e avaliação nas mesmas 5 execuções, superestima o ganho, porque o máximo de três estimativas ruidosas é viesado para cima. Por isso também está a versão validada: o vértice é escolhido em 3 execuções e avaliado nas outras 2, com média de 4 partições.
+
+| LLP | Melhor w fixo | Oráculo (mesmas execuções) | Oráculo validado | Melhor fixo nas mesmas execuções |
+|---|---|---|---|---|
+| v6, it. 800 | 50,4% | 58,0% | 53,0% | 50,5% |
+| v7, it. 2100 | 46,0% | 49,2% | 45,5% | 46,8% |
+| E1 | 57,2% | 60,8% | 58,2% | 57,2% |
+| E2 | 35,2% | 42,8% | 40,2% | 35,5% |
+
+Mesmo um oráculo que conhece o mundo ganha no máximo 1–5 pp sobre o melhor w fixo no BARN. Isso vale para todas as LLPs testadas. O BARN, denso de forma uniforme, quase não premia a troca de w por mundo, e uma HLP que decide com informação local não deve passar desse teto em sucesso.
+
+Para a hipótese do trabalho, a evidência tem que vir da arena heterogênea (o melhor w muda por zona?) e de métricas de interpretabilidade (w_t contra folga), e não do sucesso no BARN.
+
+## Arena heterogênea com a LLP v6 final (2026-11-26, ~2h10)
+
+**Configuração.** A LLP v6 (`model_2499.pt`) roda nos 3 vértices e no w balanceado, nos mundos 0 e 1 da arena (`scripts/tools/build_hetero_arena.py`). São 20 execuções por mundo, com log por passo, em `rl_nav/logs/barn_eval/arena_v6/`.
+
+**Resultado.** Nenhuma condição entra no corredor.
+
+| w | Sucesso | Colisão | Timeout |
+|---|---|---|---|
+| Velocidade | 0% | 0% | 100% |
+| Segurança | 0% | 0% | 100% |
+| Suavidade | 0% | 5% | 95% |
+| Balanceado | 0% | 0% | 100% |
+
+- O robô para a cerca de 0,35 m da parede do corredor (y ≈ −0,5 m; a entrada fica em y = 0,175 m) e fica parado até o tempo acabar.
+- A avaliação da HLP falhou por um erro na cópia de diagnóstico do eval (`KeyError: 'diff_drive'`, porque o ambiente da HLP não tem esse termo de ação). Ela não foi refeita: a LLP já trava antes da primeira zona.
+
+**Leitura.** A parede longa de cilindros, com uma passagem de 0,75 m, é uma geometria que não existe no BARN. Lá os obstáculos são manchas geradas por autômato celular. A LLP treinada no BARN não generaliza para ela.
+
+Do jeito que está desenhada, a arena testa generalização fora da distribuição, e não a adaptação de w. O desenho precisa ser revisto antes de servir para avaliar a HLP.
+
+Também foi testado um protótipo com trechos de mundos reais do BARN: a metade de um mundo esparso unida à de um mundo denso (ambos da divisão de treino), mais o inverso. O contraste ficou fraco, porque o caminho livre contorna a região densa pelas linhas vazias. O protótipo não foi avaliado e está fora do repositório.
+
+## Continuação da E2 até 2500 iterações (2026-11-26, 2h10–3h05)
+
+A E2 continua da iteração 800 por mais 1700, sem currículo, como na continuação da v7. Run: `abl_e2_cont_s1`, checkpoint `model_2498.pt`.
+
+A comparação é com a v6 final (`model_2499.pt`) avaliada no mesmo protocolo rápido: 3 vértices, 5 execuções por mundo e jerk sobre o comando. Saídas em `validacao_rapida/v6_it2500` e `abl_e2_it2500`.
+
+| | Velocidade | Segurança | Suavidade | Sucesso médio |
+|---|---|---|---|---|
+| v6, it. 2500 | 56,4 / 32,0 / 11,6%; 0,97 m/s; 26,2 | 47,6 / 26,8 / 25,6%; 0,94 m/s; 23,6 | 52,0 / 32,0 / 16,0%; 0,99 m/s; 26,0 | 52,0% |
+| E2, it. 2500 | 60,0 / 25,6 / 14,4%; 1,00 m/s; 43,8 | 47,2 / 12,0 / 40,8%; 0,94 m/s; 39,8 | 57,2 / 20,4 / 22,4%; 1,00 m/s; 43,6 | 54,8% |
+
+Valores em sucesso / colisão / timeout; velocidade nos sucessos; jerk angular do comando.
+
+| | Oráculo validado por mundo | Melhor fixo nas mesmas execuções |
+|---|---|---|
+| v6, it. 2500 | 59,7% | 56,5% |
+| E2, it. 2500 | 62,3% | 60,8% |
+
+No treino (últimas 100 iterações), o desvio-padrão da ação fica em 0,47 e o alvo é atingido em 0,50 dos episódios.
+
+**Leitura.**
+1. **Sucesso:** a E2 alcança e passa levemente a v6, com 54,8% contra 52,0% de média. A diferença está dentro do ruído de 250 episódios por vértice (cerca de ±3 pp de erro-padrão).
+2. **Colisão:** é a diferença clara. A E2 colide de 6 a 15 pp menos em todos os vértices.
+3. **Resposta a w:** é maior na E2.
+   - Do vértice de velocidade ao de segurança, a colisão cai 13,6 pp (v6: 5,2 pp), mas o timeout sobe 26,4 pp. O critério 1 continua falhando: a segurança ainda age mais como freio do que como cautela.
+4. **Suavidade:** não melhora com os termos do AMOR. O jerk angular do comando é cerca de 65% *maior* que o da v6 em todos os vértices, e o vértice de suavidade não é mais suave que o de velocidade.
+   - O desvio-padrão da ação segue alto (0,47), o que é consistente com a hipótese do ruído de exploração.
+   - A v6 tinha `action_rate` sobre a ação bruta, que penaliza também o ruído amostrado. A E2 penaliza o comando já limitado, e isso pode explicar a diferença, mas não está testado.
+5. **HLP no BARN:** o teto do oráculo continua de 1,5 a 3 pp sobre o melhor w fixo.
+
+## Resumo para a manhã de 2026-11-26
+
+**O que rodou:**
+1. Ablações E1 e E2 sobre a v6.
+2. LLP v6 na arena heterogênea.
+3. Continuação da E2 até 2500 iterações.
+4. v6 final no protocolo rápido.
+
+Nada foi commitado. O código principal continua com os objetivos da v7 e v_max = 1,0, marcado como "TESTE", e o teste `test_symmetric_linear_braking_rate_limiter` falha por isso.
+
+**Conclusões:**
+1. **Queda da v7b:** veio principalmente da suavidade do AMOR (E2), que aprende devagar e se recupera com mais iterações, somada às escalas medidas com v_max = 2,0.
+2. **Segurança do DWA:** só faz efeito com v_max = 2,0. Com 1,0 m/s, o termo quase nunca dispara.
+3. **Teto da HLP no BARN:** em todas as LLPs testadas, um oráculo que conhece o mundo ganha no máximo 1,5–5 pp sobre o melhor w fixo. A hipótese não vai se sustentar por sucesso no BARN.
+4. **Arena atual:** testa generalização fora da distribuição (parede longa), não a adaptação de w. A LLP para diante do corredor em 100% dos episódios.
+5. **Suavidade:** nenhuma variante tornou a suavidade dependente de w. O ruído de exploração, igual para todo w, continua sendo a hipótese principal.
+
+**Decisões para o usuário:**
+1. **LLP base:** v6 ou E2. A E2 tem menos colisão e responde mais a w, mas o comando é mais brusco.
+2. **v_max:** 0,5 (jackal_navigation oficial), 1,0 (sem fonte) ou 2,0 (especificação, com colisão alta).
+3. **Suavidade:** testar a exploração correlacionada no tempo (gSDE; Raffin et al., CoRL 2021, ainda por verificar e implementar) ou reduzir para 2 objetivos.
+4. **Arena:** redesenhar a geometria dentro da distribuição do BARN (manchas, não paredes) ou trocar a evidência da HLP por métricas de interpretabilidade no próprio BARN (w_t contra folga local, como na Fig. 8 do AMOR).
+5. **Commits:** autorizar ou não um commit do estado atual (sem co-autor, só título).
+
+## HLP sobre a LLP E2 e análise de interpretabilidade (2026-11-26, 7h10–7h46)
+
+**Treino.** Mesma receita da `hlpA_sem_ema`: 300 iterações, 64 ambientes e seed 1, sobre a LLP `abl_e2_cont_s1/model_2498.pt`. O run é `jackal_barn_hlp/*_hlp_e2` e levou 16 min.
+
+**Avaliação.** 50 mundos de teste, 40 execuções por mundo, com log por passo. Saídas em `rl_nav/logs/barn_eval/hlp_e2/`.
+
+| | Sucesso | Colisão | Timeout | T_APPLR | Jerk angular do comando |
+|---|---|---|---|---|---|
+| E2 + HLP | 55,6% | 19,4% | 25,0% | 37,6 s | 42,4 |
+| E2, w balanceado | 57,3% | 22,3% | 20,5% | 36,7 s | 43,2 |
+| Referência: v6 + HLP | 53,9% | 33,2% | 13,0% | 39,2 s | — |
+| Referência: v6, w balanceado | 52,6% | 32,3% | 15,1% | 39,6 s | — |
+
+O jerk das linhas da v6 foi medido sobre a velocidade medida e não é comparável.
+
+A HLP não supera o w balanceado em sucesso (−1,7 pp; o erro-padrão de 2000 episódios é ~1,1 pp). Ela troca colisão (−2,9 pp) por timeout (+4,5 pp).
+
+**Interpretabilidade** (`barn_steps.csv`, passos com t > 1 s). Média de w por faixa de folga ao obstáculo mais próximo:
+
+| Folga | v6 + HLP: w = (vel, seg, suav) | E2 + HLP: w = (vel, seg, suav) |
+|---|---|---|
+| ≤ 0,1 m | (0,50, 0,18, 0,32) | (0,70, 0,16, 0,14) |
+| 0,1–0,2 m | (0,36, 0,22, 0,42) | (0,55, 0,22, 0,23) |
+| 0,2–0,3 m | (0,34, 0,29, 0,37) | (0,30, 0,42, 0,28) |
+| 0,5–0,8 m | (0,37, 0,41, 0,23) | (0,51, 0,32, 0,17) |
+| > 1,2 m | (0,51, 0,43, 0,06) | (0,39, 0,39, 0,22) |
+
+| | v6 + HLP | E2 + HLP |
+|---|---|---|
+| Spearman(w_seg, folga) | +0,48 | +0,20 |
+| Spearman(w_suav, folga) | −0,37 | +0,11 |
+| Desvio de w dentro do episódio | 0,15–0,23 | 0,16–0,19 |
+
+**Leitura.**
+1. **A HLP muda w ao longo do episódio,** com um desvio de 0,15–0,23 por componente, e de forma sistemática com a folga.
+2. **Nas duas LLPs, o padrão é o mesmo:** perto dos obstáculos (≤ 0,2 m) a HLP *reduz* o peso de segurança e aumenta o de velocidade (E2: 0,70 a ≤ 0,1 m).
+   - Isso é coerente com o que os objetivos fazem de fato, e não com os nomes: na E2 e na v6, o vértice de segurança troca colisão por timeout (age como freio).
+   - Para a HLP, com penalidades iguais de colisão e de timeout (2,0), o freio perto do obstáculo custa timeout. Ela aprende a soltá-lo.
+   - É a leitura do AMOR, Sec. 6, "Reward Interpretability": os pesos mostram o que maximiza a recompensa da HLP.
+3. **Na faixa intermediária (0,2–0,5 m),** a HLP da E2 sobe w_seg para 0,38–0,42, o máximo da curva. A cautela aparece quando o obstáculo está próximo, mas não encostado.
+
+## HLP com custo de segurança (2026-11-26, tarde)
+
+**Correção da análise anterior.** A tabela de interpretabilidade acima mistura todos os passos. 61% deles vêm de episódios de timeout, e em 90% desses passos o robô está parado (v < 0,05 m/s, folga mediana 0,31 m). O "pico de segurança a 0,2–0,3 m" é, em grande parte, robô travado. Refeita só com os episódios de sucesso (junção por `trial`, que é o índice da linha em `barn_trials.csv`), a HLP da E2 faz o **oposto** do pretendido: Spearman(w_seg, folga) = +0,60 e Spearman(w_vel, folga) = −0,23, ou seja, velocidade perto dos obstáculos e segurança no aberto.
+
+**Causa.**
+1. A recompensa da HLP não continha segurança. Perto do obstáculo, w_seg faz a LLP frear, o que só custa tempo e timeout.
+2. No aberto, w não muda a LLP: os termos de segurança zeram além de 0,25 m e 0,45 m, e v satura em v_max = 1,0 m/s para todo w. A escolha ali era arbitrária.
+
+**Mudança.** A recompensa da HLP ganhou o custo de segurança da LLP (`safety_penalty` e `speed_near_obstacle_penalty`, mesmos parâmetros) com escala λ = 0,38 pela regra do AMOR, Sec. 5 (|tarefa| 1,39 / |segurança| 3,64 por episódio, 20 iterações nos mundos de treino, `logs/pipeline_logs/hlp_e2_seg_escala.log`). Fonte e detalhes em `ATRIBUICAO_E_ORIGEM.md`, Seção N, item 5. Código no worktree `wt_e2` (`barn_hlp_env_cfg.py`, `HLP_SAFETY_COST_SCALE`), teste `test_hlp_utility_includes_llp_safety_cost`.
+
+Treino: mesma receita da HLP E2 (300 iterações, 64 ambientes, seed 1, 17 min), `logs/rsl_rl/jackal_barn_hlp/*_hlp_e2_seg/model_299.pt`. Avaliação: 50 mundos de teste × 40 execuções, `logs/barn_eval/hlp_e2_seg/hlp`. Script: `logs/pipeline_logs/run_hlp_e2_seg.sh`.
+
+**Critério fixado antes de olhar o teste:** nos sucessos, Spearman(w_seg, folga) < 0 e w_seg maior em ≤ 0,3 m do que em > 1,2 m. **Atendido.**
+
+| | HLP só tarefa | HLP tarefa + segurança |
+|---|---|---|
+| Sucesso | 55,6% | 49,5% |
+| Colisão | 19,4% | 20,4% |
+| Timeout | 25,0% | 30,1% |
+| T_APPLR | 37,6 s | 41,1 s |
+| Jerk angular do comando | 42,4 | 40,9 |
+| Spearman(w_seg, folga), sucessos | +0,60 | −0,30 |
+| Spearman(w_vel, folga), sucessos | −0,23 | +0,60 |
+| Spearman(w_suav, folga), sucessos | +0,03 | −0,49 |
+
+w médio (vel, seg, suav) por faixa de folga, só sucessos:
+
+| Folga | HLP só tarefa | HLP tarefa + segurança |
+|---|---|---|
+| ≤ 0,1 m | (0,63, 0,12, 0,25) | (0,35, 0,34, 0,31) |
+| 0,1–0,2 m | (0,54, 0,10, 0,37) | (0,25, 0,43, 0,31) |
+| 0,2–0,3 m | (0,57, 0,14, 0,29) | (0,26, 0,46, 0,27) |
+| 0,3–0,5 m | (0,50, 0,21, 0,29) | (0,33, 0,47, 0,20) |
+| 0,5–0,8 m | (0,51, 0,26, 0,23) | (0,46, 0,38, 0,16) |
+| 0,8–1,2 m | (0,46, 0,33, 0,21) | (0,58, 0,30, 0,12) |
+| > 1,2 m | (0,38, 0,41, 0,21) | (0,64, 0,27, 0,08) |
+
+Figura: `~/Desktop/interp_hlp_sucessos.png` (script `scratchpad/diag/interp_sucessos.py`).
+
+**Leitura.**
+- Com a segurança na utilidade, a HLP passa a subir w_seg nos trechos estreitos (0,43–0,47 entre 0,1 e 0,5 m) e w_vel no aberto (0,64 acima de 1,2 m). Isso emerge do treino, sem regra ligando w à folga.
+- O custo é 6 pp de sucesso (erro-padrão ~1,1 pp com 2000 episódios), quase todo convertido em timeout: segurança na LLP E2 ainda significa frear até parar. Colisão não cai.
+- A velocidade medida pouco muda com w no aberto (v satura em 1,0 m/s). A interpretabilidade está nos pesos escolhidos, não num ganho de desempenho.
+- Seed única.

@@ -45,7 +45,13 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   3. `angular_velocity_penalty`: Penalidade de velocidade angular no eixo de guinada ($\omega_z^2$).
   4. `obstacle_safety_penalty`: Penalidade por aproximação de obstáculos detectados via LiDAR.
   5. `speed_near_obstacle_penalty`: Penalidade de velocidade frontal excessiva em proximidade a obstáculos (formulação própria, inspirada nas velocidades admissíveis do DWA, Fox et al., *IEEE RAM* 1997).
-  6. `action_conditioned_safety_penalty` (BARN): penaliza somente o aumento do risco de folga causado pela ação comandada. A pegada retangular do Jackal é integrada ao longo do arco $(v, \omega)$ em um horizonte curto e comparada com a folga na pose atual, seguindo o princípio de velocidades admissíveis do *Dynamic Window Approach* (Fox, Burgard & Thrun, *IEEE Robotics & Automation Magazine*, 1997). Não depende da desaceleração de frenagem $a_b$ do controlador oficial da Clearpath.
+  6. **Objetivos da LLP atual no BARN (rodada E2):**
+     * Segurança: `action_conditioned_safety_penalty` e `excess_speed_near_obstacle_penalty`, os mesmos da v6 (itens 5 e 7).
+     * `command_rate_l2` e `command_second_difference_l2` (suavidade): $\|u_t - u_{t-1}\|^2$ e $\|u_t - 2u_{t-1} + u_{t-2}\|^2$ sobre o comando aplicado normalizado, com os pesos relativos 1,5 e 0,45 de `r_smooth` do robô no AMOR (Alegre et al., SIGGRAPH CP'25, Tab. 1). A adaptação de ação de juntas para comando $(v, \omega)$ é própria. Substituem `spin_penalty` e `action_rate` da v6.
+     * Observação `commanded_twist_history`: $u_{t-1}$ e $u_{t-2}$ (os dois últimos comandos aplicados), para que a recompensa de segunda diferença dependa só do estado observado (contribuição própria).
+     * Baseline PPO (`JackalBarnPPOEnvCfg`): recompensa vetorial escalarizada com $w_i = 1/m$, como na comparação do AMOR (Sec. 7.2).
+     * A segurança pela velocidade admissível do DWA (`dwa_admissible_speed_excess`, Fox et al. 1997, Eq. 14), testada nas rodadas v7, v7b e E1, foi descartada e removida do código: com $v_{\max} = 1{,}0$ m/s o termo quase nunca disparava (ver `DIARIO_TREINOS.md`).
+  7. `action_conditioned_safety_penalty` (BARN): penaliza somente o aumento do risco de folga causado pela ação comandada. A pegada retangular do Jackal é integrada ao longo do arco $(v, \omega)$ em um horizonte curto e comparada com a folga na pose atual, seguindo o princípio de velocidades admissíveis do *Dynamic Window Approach* (Fox, Burgard & Thrun, *IEEE Robotics & Automation Magazine*, 1997). Não depende da desaceleração de frenagem $a_b$ do controlador oficial da Clearpath.
 * **Implementação**: Código implementado em tensores PyTorch sob os gerentes do Isaac Lab (`RewardTermCfg`).
 
 ---
@@ -101,6 +107,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * `rl_nav/scripts/tools/barn_ros2_relay.py`: Nó relay executado em Python 3.10 nativo para ROS 2 Humble.
 * **Origem**: Desenvolvimento Próprio.
 * **Descrição**: Arquitetura desacoplada via socket UDP local para interoperabilidade entre o runtime Python 3.12 (Isaac Lab) e os nós do ROS 2 Humble (Python 3.10), publicando tópicos de odometria, velocidade, laser scan, trajetória e transformações TF.
+* **Costmaps**: `/jackal/costmap` é desenhado pelo relay com as posições reais de todos os cilindros (referência do mundo). `/jackal/online_costmap` é o mapa do próprio robô: células atingidas pelo LiDAR no episódio (100) e inflação binária pelo raio inscrito (99), o mesmo cálculo do planejador (Seção M), a 5 Hz. Os valores seguem a conversão de custos do `costmap_2d` para `OccupancyGrid` (letal = 100, inscrito = 99; http://wiki.ros.org/costmap_2d). A grade não distingue célula livre de não observada.
 
 ---
 
@@ -112,8 +119,8 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * Extensão do MDP e Configurações:
     * `rl_nav/src/rl_nav/tasks/nav/mdp/events.py` (`sample_preference_vector`).
     * `rl_nav/src/rl_nav/tasks/nav/mdp/observations.py` (`preference_vector`).
-    * `rl_nav/src/rl_nav/tasks/nav/config/jackal/agents/moppo_cfg.py` (`JackalMOPPORunnerCfg`, `JackalBARNMOPPORunnerCfg`).
-    * `rl_nav/src/rl_nav/tasks/nav/config/jackal/env_cfg.py` (`JackalNavMOPPOEnvCfg`, `JackalBARNMOPPOEnvCfg`).
+    * `rl_nav/src/rl_nav/tasks/nav/config/jackal/agents/moppo_cfg.py` (`JackalMOPPORunnerCfg`, `JackalBarnMOPPORunnerCfg`, `BARN_OBJECTIVE_TERM_MAPPING`).
+    * `rl_nav/src/rl_nav/tasks/nav/config/jackal/env_cfg.py` (`JackalNavMOPPOEnvCfg`) e `barn_env_cfg.py` (`JackalBarnMOPPOEnvCfg`).
   * Execução:
     * Integração nativa com a CLI oficial do Isaac Lab (`isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0`).
 * **Fundamentação Teórica e Literatura Científica**:
@@ -128,27 +135,22 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
        * Escalarização de vantagens no espaço tangente de Pareto:
          $$A_t^{\mathbf{w}} = \mathbf{w}^T \mathbf{A}_t = \sum_{k=1}^K w_k A_t^{(k)}$$
        * Amostragem de preferências no simplex $\Delta^{K-1}$: $\mathbf{w} \sim \text{Dirichlet}(\boldsymbol{\alpha})$ com $\boldsymbol{\alpha} = [1, 1, 1]$ para garantia de cobertura uniforme da fronteira.
-  2. **Convergência de Crítico Vetorial Contínuo (NeurIPS 2019)**:
+  2. **Rede única condicionada à preferência (NeurIPS 2019)**:
      * Referência: Yang, R., Sun, X., & Narasimhan, K., "A Generalized Algorithm for Multi-Objective Reinforcement Learning and Policy Adaptation", *Advances in Neural Information Processing Systems (NeurIPS 2019)*, Vol. 32.
-     * Teorema: Regressão simultânea do erro quadrático médio multiobjetivo $\mathcal{L}_{\text{critic}} = \frac{1}{K} \sum_{k=1}^K (V_k(s, \mathbf{w}) - R_k)^2$ converge para a superfície de valor ótima sobre a variedade contínua de preferências $\mathbf{w}$.
+     * Ideia usada: uma única rede recebe o vetor de preferências e generaliza para $\mathbf{w}$ contínuo, em vez de treinar uma rede por preferência. O algoritmo do artigo (envelope Q-learning) não é usado; a perda do crítico é a do PPO aplicada às $K$ saídas.
   3. **Benchmark e Protocolo MORL (NeurIPS 2023)**:
      * Referência: Felten, F., Alegre, L. N., Nowé, A., Bazzan, A. L. C., Talbi, E.-G., Danoy, G., & da Silva, B. C., "A Toolkit for Reliable Benchmarking and Research in Multi-Objective Reinforcement Learning", *Advances in Neural Information Processing Systems (NeurIPS) 36*, 2023, pp. 23671-23700 (biblioteca `morl-baselines`).
      * Diretriz: Padronização de buffers de transições multiobjetivo e registro separado de retornos episódicos por objetivo.
   4. **Fundamentação em GPI, Incerteza Epistêmica e MOTD3 (JAAMAS 2026)**:
      * Referência: Alegre, L. N., Bazzan, A. L. C., Roijers, D. M., Nowé, A., & Silva, B. C., "Generalized policy improvement for efficient and robust multi-objective reinforcement learning", *Autonomous Agents and Multi-Agent Systems*, 40(12), 2026. https://doi.org/10.1007/s10458-026-09736-w
      * Fundamentação: métricas EU e MUL (Seção 5) e o algoritmo MOTD3 (Apêndice B.4) como baseline off-policy contínuo proposto (não implementado). A amostragem `corner_weights` e a penalidade LCB do MOPPO são apenas inspiradas no paper; ver Seção O.
-* **Decomposição Canônica dos $K=3$ Objetivos no AMOR-Nav**:
-  * **Objetivo 1 ($R_{\text{progress}}$ — Progresso e Navegação)**:
-    Soma ponderada dos termos `progress_toward_target`, `forward_velocity_reward`, `target_reached_bonus` e `is_alive`.
-  * **Objetivo 2 ($R_{\text{safety}}$ — Segurança e Alinhamento)**:
-    Nos ambientes base, soma ponderada de `obstacle_safety_penalty`, `speed_near_obstacle_penalty`, `collision_penalty`, `heading_alignment_penalty` e `angular_velocity_penalty`. No BARN, `action_conditioned_safety_penalty` substitui os dois primeiros termos.
-  * **Objetivo 3 ($R_{\text{smooth}}$ — Suavidade de Controle)**:
-    Termo de penalidade por variação de ação `action_rate_l2` ($\|\mathbf{a}_t - \mathbf{a}_{t-1}\|^2$).
-* **Mapeamento Efetivo no BARN** (`BARN_OBJECTIVE_TERM_MAPPING` em `moppo_cfg.py`):
-  * Os três objetivos compartilham os termos de tarefa e colisão `progress`, `target_reached` e `collision_penalty`, de modo que a escalarização $\sum_k w_k R_k$ não duplica a recompensa de tarefa (os pesos $w$ somam 1).
-  * Objetivo 0 acrescenta `forward_vel`; objetivo 1 acrescenta `action_conditioned_safety_penalty`; objetivo 2 acrescenta `action_rate`, `spin_penalty` e `heading_penalty`.
-  * `alive` permanece desativado no BARN para não recompensar sobrevivência passiva.
-  * O fator de desconto da LLP no BARN é $\gamma = 0.998$ a 25 Hz ($1/(1-\gamma) = 500$ passos $\approx 20$ s), cobrindo o tempo típico de travessia do benchmark.
+* **Decomposição dos $K=3$ objetivos no BARN** (`BARN_OBJECTIVE_TERM_MAPPING` em `moppo_cfg.py`):
+  * **Tarefa, comum aos três objetivos com escala 1** (`BARN_TASK_TERMS`): `progress`, `target_reached`, `heading_penalty`, `alive` e `collision_penalty`. É o papel do bônus de sobrevivência comum a todos os objetivos no AMOR (Sec. 5); com objetivos disjuntos (rodada v2), parar maximizava segurança e suavidade.
+  * **Velocidade:** tarefa + `forward_vel` × 9,5.
+  * **Segurança:** tarefa + (`safety_penalty` + `speed_near_obstacle_penalty`) × 13,7.
+  * **Suavidade:** tarefa + (`command_rate` + `command_second_difference`) × 23, os termos $\lVert\mathbf{u}_t-\mathbf{u}_{t-1}\rVert^2$ e $\lVert\mathbf{u}_t-2\mathbf{u}_{t-1}+\mathbf{u}_{t-2}\rVert^2$ de $r^{smooth}$ do AMOR (Tab. 1), com pesos relativos 1,5 e 0,45.
+  * As escalas seguem a regra do AMOR (Sec. 5) aplicada como contribuição própria: magnitude média por episódio da tarefa dividida pela do termo, de modo que no vértice de cada objetivo o termo pese o mesmo que a tarefa (ver `DIARIO_TREINOS.md`).
+  * O fator de desconto da LLP no BARN é $\gamma = 0{,}995$ a 25 Hz ($1/(1-\gamma) = 200$ passos, 8 s).
 
 ---
 
@@ -224,11 +226,11 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   1. **Planejador Online sem Mapa Privilegiado (ROS costmap_2d / APPLR)**:
      * Referência: Xu, Z. et al., "APPLR", ICRA 2021; ROS Navigation Stack (`costmap_2d`, `navfn` / `global_planner`).
      * O ator não recebe o caminho global ótimo do dataset. Em vez disso, constrói incrementalmente um grid de ocupação local $14.0\text{ m} \times 5.0\text{ m}$ (resolução $0.10\text{ m}$) a partir das leituras atuais do LiDAR.
-     * Os obstáculos são inflados pelo raio inscrito do Jackal ($r = 0.22\text{ m}$).
-     * O campo de distâncias Dijkstra gera a descida de gradiente rumo ao objetivo global. Em passagens estreitas (< 0,30 m de folga), o lookahead de descida é adaptado dinamicamente de 1,0 m para 0,35 m - 0,40 m (`descend` em GPU com tensor de limites per-env), evitando que o waypoint seja gerado atrás de esquinas em corredores de 45 cm e prevenindo o corte prematuro de quinas.
+     * Os obstáculos são inflados pelo raio inscrito oficial do Jackal ($r = 0{,}265\text{ m}$, `jackal_navigation`).
+     * O campo de distâncias Dijkstra é descido em GPU (`descend`) a partir da célula do robô; o ator observa os waypoints a 5, 10 e 15 células (cerca de 0,5, 1,0 e 1,5 m), e as recompensas usam o de 1 m, como o objetivo local do APPLR. O caminho é replanejado a 5 Hz, como o `planner_frequency` do `move_base`.
   2. **Crítico Assimétrico com Informação Privilegiada (RSS 2018)**:
      * Referência: Pinto, L., Andrychowicz, M., Welinder, P., Zaremba, W., & Abbeel, P., "Asymmetric Actor Critic for Image-Based Robot Learning", *Robotics: Science and Systems (RSS)*, 2018.
-     * Durante o treinamento, o crítico recebe as features privilegiadas derivadas da rota $A^*$ de referência do dataset (`remaining_distance`, vetor tangente da rota e desvio lateral), reduzindo a variância da função de valor através dos 250 mundos de treino.
+     * Durante o treinamento, o crítico recebe as features privilegiadas derivadas da rota $A^*$ de referência do dataset (distância restante, vetor tangente da rota e desvio lateral; `privileged_reference_path_critic_features`), reduzindo a variância da função de valor através dos 250 mundos de treino.
      * Durante a avaliação e no robô real, apenas o ator é executado, preservando a justiça experimental e garantindo ausência total de informação privilegiada.
 
 ---
@@ -237,7 +239,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
 * **Arquivos**:
   * `rl_nav/src/rl_nav/tasks/nav/barn_hlp_env.py` (`JackalBarnHLPEnv`): Ambiente hierárquico com sub-passos de decimação macro ($K = 5$, frequência de controle da HLP a $5\text{ Hz}$ sobre a LLP a $25\text{ Hz}$).
   * `rl_nav/src/rl_nav/tasks/nav/hlp_policy.py` (`LowLevelPolicy`, `assemble_llp_observation`): Módulo PyTorch para inferência em GPU com os pesos da política multiobjetivo MOPPO congelados ($\nabla_{\boldsymbol{\theta}_{\text{LLP}}} = 0$) e montagem da observação da LLP a partir do grupo `policy` compartilhado.
-  * `rl_nav/src/rl_nav/tasks/nav/mdp/actions.py` (`HLPPreferenceAction`, `HLPPreferenceActionCfg`): Termo de ação da HLP mapeando logits contínuos $\mathbf{z} \in \mathbb{R}^K$ para o simplex de Pareto $\mathbf{w} \in \Delta^{K-1}$ via $\text{softmax}(\mathbf{z}/\tau)$ com temperatura $\tau = 1.0$ e suavização EMA ($\alpha = 0.40$).
+  * `rl_nav/src/rl_nav/tasks/nav/mdp/actions.py` (`HLPPreferenceAction`, `HLPPreferenceActionCfg`): Termo de ação da HLP mapeando logits contínuos $\mathbf{z} \in \mathbb{R}^K$ para o simplex de Pareto $\mathbf{w} \in \Delta^{K-1}$ via $\text{softmax}(\mathbf{z}/\tau)$ com temperatura $\tau = 1.0$, aplicado sem suavização (`ema_alpha = 1.0`; o filtro EMA com $\alpha = 0{,}40$ não tinha fonte e foi removido, ver `DIARIO_TREINOS.md`).
   * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_hlp_env_cfg.py` (`JackalBarnHLPEnvCfg`): Configuração do ambiente hierárquico integrado ao benchmark BARN com penalidades terminais $C_{\text{collision}} = C_{\text{timeout}} = 2.0$.
   * `rl_nav/src/rl_nav/tasks/nav/config/jackal/agents/hlp_ppo_cfg.py` (`JackalBarnHLPPPORunnerCfg`): Configuração PPO para a HLP com MLP $[256, 128]$.
 * **Fundamentação Teórica e Fontes Oficiais**:
@@ -246,14 +248,19 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
      * Formulação: A política de alto nível $\pi_{\text{HLP}}(\mathbf{w} \mid s^{\text{high}})$ atua em uma escala temporal mais lenta (macro-steps $\Delta t_{\text{macro}} = K \Delta t_{\text{micro}} = 0.20\text{ s}$) e seleciona dinamicamente a preferência $\mathbf{w}_t \in \Delta^{K-1}$ que parametriza a política de baixo nível $\pi_{\text{LLP}}(a_t \mid s_t, \mathbf{w}_t)$, sem pisos analíticos manuais sobre o simplex.
   2. **APPLR — Otimização de Parâmetros de Navegação em Ambientes Confinados (IEEE ICRA 2021)**:
      * Referência: Xu, Z. et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", *IEEE Robotics and Automation Letters* / *ICRA 2021*.
-     * A HLP não herda a soma densa de recompensas da LLP: o único termo gerenciado pelo `RewardManager` é o shaping por potencial. Os desfechos terminais são aplicados diretamente em `JackalBarnHLPEnv`, sem a multiplicação por $dt$ do gerenciador:
-       $$R_{\text{HLP}} = \underbrace{\sum_{k=0}^{K-1} \Delta\Phi_k}_{\text{shaping}} + \mathbb{I}_{\text{sucesso}} \cdot S_{\text{BARN}} - C_{\text{collision}}\mathbb{I}_{\text{colisão}} - C_{\text{timeout}}\mathbb{I}_{\text{timeout}}$$
+     * O shaping por potencial e os desfechos terminais são aplicados diretamente em `JackalBarnHLPEnv`, sem a multiplicação por $dt$ do gerenciador. O `RewardManager` da HLP contém apenas o custo de segurança $c_{\text{seg}}$ (item 5), integrado nos micro-passos:
+       $$R_{\text{HLP}} = \underbrace{\sum_{k=0}^{K-1} \Delta\Phi_k}_{\text{shaping}} + \mathbb{I}_{\text{sucesso}} \cdot S_{\text{BARN}} - C_{\text{collision}}\mathbb{I}_{\text{colisão}} - C_{\text{timeout}}\mathbb{I}_{\text{timeout}} - \lambda \sum_{k=0}^{K-1} c_{\text{seg},k}\,\Delta t$$
        onde $S_{\text{BARN}} = T_{\text{opt}} / \mathrm{clip}(T_{\text{atual}}, 2T_{\text{opt}}, 8T_{\text{opt}})$ é a métrica do BARN Challenge na regra da 3ª edição (Xiao et al., *IEEE Robotics & Automation Magazine* 31(3):197-204, 2024; `run.py` oficial de `Daffan/the-barn-challenge`), $C_{\text{collision}} = C_{\text{timeout}} = 2.0$ e $\gamma_{\text{HLP}} = 0.99$ por macro-passo.
   3. **Shaping por Potencial (Ng, Harada & Russell, ICML 1999)**:
      * Referência: Ng, A. Y., Harada, D., & Russell, S., "Policy Invariance Under Reward Transformations: Theory and Application to Reward Shaping", *International Conference on Machine Learning (ICML)*, 1999.
      * Potencial $\Phi(s) = -d_{\text{restante}}(s)$ obtido da rota $A^*$ do BARN (usada exclusivamente na função de recompensa e crítico durante o treinamento). A recompensa de shaping é $F(s, s') = \gamma\Phi(s') - \Phi(s)$, que preserva a política ótima.
   4. **Montagem Robusta da Observação da LLP**:
-     * `assemble_llp_observation` substitui o termo `last_action` de 3-D da HLP pela última ação de 2-D da LLP e injeta o $\mathbf{w}_t$ recém-processado pela HLP, compatibilizando checkpoints de 107 (90 raios) ou 737 entradas (720 raios).
+     * `assemble_llp_observation` substitui o termo `last_action` de 3-D da HLP pela última ação de 2-D da LLP e injeta o $\mathbf{w}_t$ recém-processado pela HLP. A dimensão montada (745) precisa ser exatamente a do checkpoint; uma LLP treinada com outras observações é rejeitada.
+  5. **Utilidade da HLP com custo de segurança (2026-11-26)**:
+     * Referência: Hayes, C. F. et al., "A practical guide to multi-objective reinforcement learning and planning", *Autonomous Agents and Multi-Agent Systems* 36:26, 2022 (DOI 10.1007/s10458-022-09552-y). Em MORL, a preferência do usuário é uma função de utilidade sobre o vetor de recompensas. Aqui, a HLP maximiza uma utilidade fixa do projetista (tarefa mais segurança) escolhendo w dependente do estado.
+     * $c_{\text{seg}}$ reutiliza exatamente os termos `safety_penalty` e `speed_near_obstacle_penalty` do objetivo de segurança da LLP (mesmas funções, parâmetros e pesos, $-2{,}5$ e $-3{,}0$). Nenhuma regra liga w à folga: o custo só existe perto de obstáculos e o treino decide quando vale subir $w_{\text{seg}}$.
+     * $\lambda = 0{,}38$ (`HLP_SAFETY_COST_SCALE`) segue a regra de escala do AMOR (Alegre et al., SIGGRAPH 2025, Sec. 5) já usada na LLP: $|$tarefa$|$ / $|$segurança$|$ por episódio, $1{,}39 / 3{,}64$, medidos em 20 iterações com $\lambda = 1$ nos mundos de treino.
+     * Contribuição própria: a combinação dessa utilidade com a HLP do AMOR e a escolha dos termos. A análise e os resultados estão em `DIARIO_TREINOS.md` (seção "HLP com custo de segurança").
 
 ---
 
@@ -273,7 +280,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
 
 ---
 
-### P. Alinhamento Oficial com o Benchmark BARN e APPLR (270 FOV, 720 Raios, Capping 2.0m e v_max 2.0 m/s)
+### P. Alinhamento com o Benchmark BARN e o APPLR (FOV de 270°, 720 raios e corte em 2 m)
 * **Arquivos**:
   * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py` (`BarnNavSceneCfg.lidar`, `BarnObservationsCfg.PolicyCfg`, `BarnActionsCfg.diff_drive`).
   * `rl_nav/src/rl_nav/tasks/nav/mdp/observations.py` (`lidar_distances`).
@@ -286,8 +293,8 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   1. **Campo de Visao (FOV)**: Configurado em $270.0^\circ$ ($-135.0^\circ$ a $+135.0^\circ$), replicando o sensor planar Hokuyo UTM-30LX / SICK LMS111 montado no Jackal real.
   2. **Densidade de Feixes**: $\text{horizontal\_res} = 270.0 / 719.0 \approx 0.3755^\circ$, gerando exatamente **720 raios** de varredura.
   3. **Corte de Alcance da Rede (Range Capping)**: As distancias fornecidas a rede sao truncadas em `max_range = 2.0 m` e normalizadas para $[0, 1]$.
-  4. **Cinematica Nominal**: Velocidade linear configurada em $v \in [-0.20, 2.0]\text{ m/s}$ (permitindo frenagem e marcha a re nativas pela politica neural) e angular em $\omega \in [-2.0, 2.0]\text{ rad/s}$.
-  5. **Dimensao do Vetor de Observacao**: 737 dimensoes para a LLP (720 raios + 2 pose relativa + 2 distancia/heading + 2 velocidades base + 4 juntas + 2 ultima acao + 2 sub-meta local + 3 vetor de preferencia de Pareto).
+  4. **Cinematica**: $v \in [0, 1{,}0]\text{ m/s}$ (sem ré, porque o LiDAR de 270° não vê atrás) e $\omega \in [-1{,}5, 1{,}5]\text{ rad/s}$. Os limites não têm fonte oficial; ver a Seção T.
+  5. **Dimensão do vetor de observação**: 745 para a LLP = 720 raios + 2 posição do alvo + 2 distância e direção do alvo + 2 velocidades da base + 4 juntas + 2 última ação + 6 waypoints locais + 4 comandos $(v, \omega)$ em $t-1$ e $t-2$ + 3 preferências. A HLP observa 746: a mesma percepção, com os 3 logits da própria última ação no lugar da última ação da LLP.
 
 ---
 
@@ -301,7 +308,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   1. **Suavização da Rota de Referência do Crítico por Bandas Elásticas (Quinlan & Khatib, IEEE ICRA 1993)**:
      * `smooth_reference_path_elastic_band` suaviza os caminhos `path_*.npy` usados pelo crítico assimétrico e pelo shaping de potencial durante o treinamento, mantendo inalterado o comprimento ótimo $L^*$ da métrica oficial $S_{\text{BARN}}$.
   2. **Calibração de Torque e Atrito em Cinemática 4WD Skid-Steer (Mandow et al., IEEE/RSJ IROS 2007)**:
-     * Atuadores calibrados em `jackal_cfg.py` (`velocity_limit = 25.0`, `effort_limit = 40.0`, `damping = 15.0`), rampa de aceleração fisiológica ($a_{\max} = 2.5\text{ m/s}^2$, $\alpha_{\max} = 8.0\text{ rad/s}^2$) e atrito solo-pneu (`static_friction = 0.60`, `dynamic_friction = 0.50`).
+     * Atuadores calibrados em `jackal_cfg.py` (`velocity_limit = 25.0`, `effort_limit = 40.0`, `damping = 15.0`), rampa de aceleração ($a_{\max} = 1{,}5\text{ m/s}^2$, $\alpha_{\max} = 2{,}5\text{ rad/s}^2$; ver a Seção T) e atrito solo-pneu (`static_friction = 0.60`, `dynamic_friction = 0.50`).
   3. **Visualização Estilo Figura 8 (AMOR, SIGGRAPH 2025) e Telemetria ROS 2**:
      * Publicação sincronizada de `/jackal/costmap`, `/jackal/odom`, `/jackal/cmd_vel`, `/jackal/local_goal`, `/jackal/clearance_dir` e geração de painéis diagnósticos em `scripts/tools/analyze_barn_bag.py` e `scripts/tools/plot_amor_figure8_style.py`.
 
@@ -315,7 +322,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * `rl_nav/tests/test_barn.py` (`test_dwa_filter_frontal_braking`, `test_dwa_filter_tight_corridor_and_asymmetric_repulsion`, `test_recovery_behavior_backup_on_stall`).
 * **Origem e Papel Experimental**:
   * Fundamentado nas leis cinemáticas de velocidades admissíveis (Fox et al., 1997) e na arquitetura híbrida do APPLR (Xu et al., ICRA 2021).
-  * Mantido estritamente **desativado por padrão** (`enable_dwa_filter = False`, `enable_recovery = False`) para que o repositório opere sob **Aprendizado por Reforço Puro** em todas as tarefas padrão, podendo ser ativado via `--enable_dwa` em `eval_barn.py` exclusivamente para estudos de ablação comparando RL puro (30.0% sucesso / 51.86s nos mundos de teste) contra filtragem cinemática híbrida (até 46.0% sucesso / 44.88s nos mundos de teste).
+  * Mantido estritamente **desativado por padrão** (`enable_dwa_filter = False`, `enable_recovery = False`) para que o repositório opere sob **Aprendizado por Reforço Puro** em todas as tarefas padrão, podendo ser ativado via `--enable_dwa` em `eval_barn.py` exclusivamente para estudos de ablação entre RL puro e filtragem cinemática híbrida. Nenhum resultado dessa ablação com a política atual foi registrado.
 
 ---
 
@@ -329,12 +336,16 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
 * **Fundamentação Técnica e Fontes Oficiais**:
   1. **Envelope Operacional em Corredores Confinados (Clearpath `jackal_navigation` / Perille et al., IEEE SSRR 2020 / Xu et al., IEEE ICRA 2021)**:
      * Referências: Clearpath Robotics `jackal_navigation` (`base_local_planner_params.yaml`); Perille et al., "Benchmarking Metric Ground Navigation", *IEEE SSRR*, 2020; Xu et al., "APPLR", *IEEE ICRA*, 2021.
-     * Embora a velocidade máxima nominal em campo aberto do Jackal seja $2.0\text{ m/s}$, nos corredores densos do BARN o envelope operacional seguro é restrito a $v \in [-0.20,\ 1.00]\text{ m/s}$, $\omega \in [-1.50,\ 1.50]\text{ rad/s}$, $|a_v| \le 1.50\text{ m/s}^2$ e $|a_\omega| \le 2.50\text{ rad/s}^2$.
+     * **Correção (2026-11-26).** Esta linha atribuía ao `base_local_planner_params.yaml` um envelope de $v \le 1.00\text{ m/s}$, mas o arquivo oficial (`jackal/jackal`, branch `noetic-devel`) define outros valores:
+       * `max_vel_x: 0.5`, `min_vel_x: 0.1`, `max_vel_theta: 1.57`, `acc_lim_x: 10.0` e `acc_lim_theta: 20.0` (`TrajectoryPlannerROS`);
+       * no controlador (`jackal_control/config/control.yaml`), linear `max_velocity: 2.0` m/s, `max_acceleration: 20.0` m/s², angular `max_velocity: 4.0` rad/s e `max_acceleration: 25.0` rad/s².
+     * A página do produto da Clearpath dá velocidade máxima de $2.0\text{ m/s}$.
+     * Os limites usados no projeto não têm fonte própria e são escolhas do projeto: $v \le 1.00\text{ m/s}$ até a v6, $\omega \le 1.50\text{ rad/s}$, $|a_v| \le 1.50\text{ m/s}^2$ e $|a_\omega| \le 2.50\text{ rad/s}^2$. Ver `docs/DIARIO_TREINOS.md`, rodadas v7 e v7b.
   2. **Rampa Linear Simétrica e Estabilidade Longitudinal (Anti-*Stoppie*)**:
      * Com entre-eixos longitudinal $L_{\text{long}} \approx 0.262\text{ m}$ ($L_{\text{frente}} \approx 0.131\text{ m}$) e centro de massa com LiDAR em $h_{\text{CM}} \approx 0.17\text{ m}$, o limiar de tombamento longitudinal em frenagem é $a_{\text{tombo}} = g \cdot (L_{\text{frente}} / h_{\text{CM}}) \approx 7.5\text{ m/s}^2$.
      * A remoção do multiplicador assimétrico `3.0 * max_dv` ($7.5\text{ m/s}^2$) em favor da rampa simétrica $|v_t - v_{t-1}| \le a_{\max}\Delta t$ com $a_{\max} = 1.5\text{ m/s}^2$ ($0.15\,g \ll 0.76\,g$) elimina o levantamento das rodas traseiras e garante distância de frenagem total de $v_{\max}^2 / (2 a_{\max}) = 0.33\text{ m} < 0.45\text{ m}$ (`safety_margin` de `excess_speed_near_obstacle_penalty`).
   3. **Regime RL Puro e Penalidades de Suavidade**:
      * `enable_dwa_filter = False`, `enable_recovery = False` e `min_safety_floor = 0.0` desde o início do treinamento (LLP e HLP).
-     * Recompensas rebalanceadas para evitar estagnação (*stall trap*): `progress = 8.0`, `forward_vel = 1.5`, `target_reached = 150.0`, `alive = -0.15` (incluído nos 3 objetivos em `TASK_AND_COLLISION_TERMS`), `action_rate = -0.25` e `spin_penalty = -0.45`, com `gamma = 0.995` e `entropy_coef = 0.004` na LLP MOPPO.
+     * Pesos atuais em `BarnRewardsCfg`: `progress = 8.0`, `forward_vel = 1.5`, `heading_penalty = -1.5`, `target_reached = 150.0`, `alive = -0.15`, `collision_penalty = -120`, `safety_penalty = -2.5`, `speed_near_obstacle_penalty = -3.0`, `command_rate = -1.5` e `command_second_difference = -0.45`, com `gamma = 0.995` e `entropy_coef = 0.001` na LLP MOPPO. A divisão em objetivos está na Seção I.
 
 
