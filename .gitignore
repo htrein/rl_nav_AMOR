@@ -51,3 +51,8 @@ imgui.ini
 
 # Dataset externo BARN (baixado sob demanda via barn_loader)
 rl_nav/assets/data/barn/
+
+# Instrucoes de assistentes de IA (mantidas apenas localmente)
+AGENTS.md
+CLAUDE.md
+GEMINI.md
