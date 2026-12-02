@@ -210,7 +210,7 @@ Tarefas disponíveis:
 * `RLNav-Jackal-BARN-MOPPO-v0`: Navegação multiobjetivo com MOPPO (LLP) nos 300 mundos do BARN.
 * `RLNav-Jackal-BARN-HLP-v0`: Navegação hierárquica (HLP AMOR-Nav) com modulação dinâmica de preferências de Pareto $\mathbf{w}_t \in \Delta^2$ sobre a LLP congelada.
 
-Os comandos abaixo reproduzem a rodada final (ver a Seção 7), uma por seed (1, 2 e 3). Rode com `PYTHONPATH` vazio (`unset PYTHONPATH`) para não misturar pacotes de uma instalação ROS do sistema.
+Os comandos abaixo reproduzem a rodada final (ver a Seção 7), uma por seed (1, 2 e 3). O passo a passo completo, com o script usado, os tempos de cada etapa e o checklist para alterar e retreinar, está em [`docs/PIPELINE_TREINO.md`](docs/PIPELINE_TREINO.md). Rode com `PYTHONPATH` vazio (`unset PYTHONPATH`) para não misturar pacotes de uma instalação ROS do sistema.
 
 ### 2. Treinamento da Política de Baixo Nível (LLP MOPPO)
 Treinamento multiobjetivo da LLP nos 250 mundos de treino do BARN, com $\mathbf{w} \sim \mathrm{Dirichlet}(1,1,1)$ sorteado a cada episódio. Um treino único de 3500 iterações; o currículo de dificuldade libera todos os mundos até a iteração 1250:

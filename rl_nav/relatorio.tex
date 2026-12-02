@@ -158,7 +158,7 @@ A dificuldade dos mundos do BARN tende a crescer com o índice \cite{perille2020
 
 A LLP e o PPO mono-objetivo usam exatamente a mesma receita de treino: 3500 iterações de 64 passos em 128 ambientes paralelos (cerca de 28,7 milhões de passos), a mesma rede, $\gamma = 0{,}995$, coeficiente de entropia 0,001, taxa de aprendizado inicial $10^{-3}$ com o esquema adaptativo do RSL-RL e vantagens normalizadas por mini-batch. Só a parte multiobjetivo difere. Os dois seguem o mesmo currículo \cite{bengio2009curriculum}: o treino começa com o terço mais fácil dos mundos de treino e libera os demais linearmente até a iteração 1250, a partir da qual todos são usados. 
 
-A HLP é treinada sobre a LLP congelada de cada seed, por 600 iterações de 32 decisões em 64 ambientes. Ela usa taxa de aprendizado fixa de $3 \times 10^{-4}$, o valor do PPO original em controle contínuo \cite{schulman2017ppo}. Cada método é treinado com 3 seeds.
+A HLP é treinada sobre a LLP congelada de cada seed, por 600 iterações de 32 decisões em 64 ambientes. Ela usa taxa de aprendizado fixa de $3 \times 10^{-4}$, o valor do PPO original em controle contínuo \cite{schulman2017ppo}. Cada método é treinado com 3 seeds. Em uma GPU NVIDIA GeForce RTX 5070, cada treino da LLP ou do PPO leva cerca de 1~h 40~min e o da HLP cerca de 36~min; as 3 seeds, com as avaliações, somam cerca de 13~h 30~min.
 
 \subsection{Protocolo e Métricas de Avaliação}
 A avaliação usa os 50 mundos de teste, nunca vistos no treino, com a política determinística e o último checkpoint de cada treino, sem seleção pelo desempenho no teste. As linhas comparadas são o PPO mono-objetivo, o MOPPO com preferências fixas (o centro do simplex e cada vértice) e o AMOR-Nav (HLP + LLP). Cada mundo é executado 40 vezes por seed, exceto na varredura de preferências fixas (vértices e Figura~\ref{fig:pareto}), com 10 execuções por mundo. Os resultados são a média entre as 3 seeds, com o desvio padrão entre seeds, e as comparações entre métodos usam o teste de Wilcoxon pareado por mundo sobre a média de cada mundo nas 3 seeds. Todas as escolhas de hiperparâmetros e ablações da Seção~\ref{sec:ablacoes} foram feitas nos mundos de treino.
@@ -277,7 +277,7 @@ Base + CAPS ($\lambda_T = 0{,}5$) & 44,6\% & 44,2\% & 11,2\% & 19,1 \\
 \section{Discussão}
 \label{sec:discussao}
 
-O resultado mais importante deste trabalho é negativo: com a mesma receita de treino, o PPO mono-objetivo alcança o mesmo sucesso que o MOPPO. A vantagem do MOPPO está na flexibilidade: uma única rede cobre o simplex de preferências, e a troca entre rapidez e cautela da Tabela~\ref{tab:vertices} é obtida apenas mudando $\mathbf{w}$, sem o treino separado por perfil que o PPO exigiria. Essa troca, porém, muda o tipo de falha (colisão ou parada) mais do que a taxa de sucesso.
+O resultado mais importante deste trabalho é negativo: com a mesma receita de treino, o PPO mono-objetivo alcança o mesmo sucesso que o MOPPO. A vantagem do MOPPO está na flexibilidade: uma única rede cobre o simplex de preferências, e a troca entre rapidez e cautela da Tabela~\ref{tab:vertices} é obtida apenas mudando $\mathbf{w}$, sem o treino separado por perfil que o PPO exigiria.
 
 A HLP reduz a colisão em relação ao MOPPO com preferência fixa, mas aumenta o tempo esgotado na mesma medida, e o sucesso não muda. Ela também não supera o PPO. A análise de $\mathbf{w}$ mostra o comportamento pretendido, mais segurança onde a folga é pequena, em apenas uma das 3 seeds. Com uma seed só, teríamos concluído que a HLP aprendeu a adaptação desejada.
 
