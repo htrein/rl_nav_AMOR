@@ -816,3 +816,167 @@ Figura: `~/Desktop/interp_hlp_sucessos.png` (script `scratchpad/diag/interp_suce
 - O custo é 6 pp de sucesso (erro-padrão ~1,1 pp com 2000 episódios), quase todo convertido em timeout: segurança na LLP E2 ainda significa frear até parar. Colisão não cai.
 - A velocidade medida pouco muda com w no aberto (v satura em 1,0 m/s). A interpretabilidade está nos pesos escolhidos, não num ganho de desempenho.
 - Seed única.
+
+## Diagnóstico pós-apresentação e rodada "preso" (2026-11-29)
+
+**Diagnóstico da política apresentada** (LLP E2 `model_2498.pt`, HLP `hlp_e2_seg`), só com os logs de avaliação e do TensorBoard:
+
+1. **Timeout é robô parado.** Nos timeouts do AMOR-Nav, v < 0,05 m/s em 100% dos últimos 10 s (mediana) e sem giro; folga final mediana 0,28 m; 57% não passam de y = 0. O mesmo vale para os quatro vértices de w fixo. Parar custa só o `alive` (−0,15/s, cerca de −1,2 descontado com γ = 0,995), a colisão custa −4,8, e o `action_conditioned_safety_penalty` é nulo para ação nula.
+2. **A HLP quase não treinou.** Com `schedule="adaptive"` e `desired_kl = 0,01`, o lr caiu de 5e-4 para ~3e-5; desvio-padrão da ação 0,60 → 0,61, entropia 2,73 → 2,78, sucesso de treino 52% → 49% em 300 iterações.
+3. **A LLP ainda melhorava na etapa 2.** Por quintil das 1700 iterações: recompensa 80 → 98, timeout 28% → 21%, sucesso de treino nas últimas 100 iterações 49,5%; lr adaptativo em ~1e-4.
+4. **Oráculo por mundo.** O melhor w fixo por mundo (4 vértices, 10 execuções) dá 64,2% de sucesso (estimativa otimista), contra 56,2% do balanceado e 49,5% da HLP. A HLP perde mais nos mundos 100–199 (36% contra 53%); piores: 168 (−100 pp) e 103 (−70 pp).
+5. **Velocidade satura.** No aberto (folga > 1 m), v ≥ 0,95 m/s em 80% do tempo para todo w.
+6. **Suavidade sem efeito na política.** Jerk angular RMS do comando (que a política controla): 44,7 com w = (1, 0, 0) e 45,2 com w = (0, 0, 1) (`logs/barn_eval/diag_melhorias`, 10 execuções por mundo). Não é efeito da métrica: o próprio comando não fica mais suave.
+7. **Colisões.** 25–37% das colisões são detectadas pela força de impacto, não pela folga do LiDAR. O cilindro mais próximo no fim do episódio está à frente ou ao lado em todos os casos, nunca atrás: o ponto cego traseiro do LiDAR não explica as colisões.
+
+**Mudanças** (fontes em `ATRIBUICAO_E_ORIGEM.md`, Seção B item 8 e Seção N item 6):
+- LLP: terminação `stuck` só no treino (regra de oscilação do `move_base`, 0,5 m em 8 s), punida como colisão.
+- HLP: lr fixo 3e-4 (Schulman et al., 2017, Tab. 3) e 600 iterações.
+- `eval_barn.py` registra o termo de falha por episódio (`failure_term`) e a pose (x, yaw) no log por passo.
+
+**Treino**: a LLP continua do `model_2498.pt` por 1000 iterações com `stuck` (sem currículo, como a etapa 2), e a HLP é treinada do zero sobre ela. Script `logs/pipeline_logs/run_preso.sh`, seed 1. Avaliação: protocolo da apresentação (50 mundos de teste; 10 execuções por vértice, 40 para a HLP e para o balanceado).
+
+**Resultados da rodada "preso"** (50 mundos de teste, seed 1):
+
+| | Sucesso | Colisão | Timeout | T_APPLR | Jerk ang. (comando) |
+|---|---|---|---|---|---|
+| LLP E2, w balanceado (40 exec.) | 57,3% | 22,3% | 20,4% | 36,7 s | 43,2 |
+| LLP "preso", w balanceado (40 exec.) | 55,1% | 21,7% | 23,2% | 37,8 s | 46,3 |
+| AMOR-Nav apresentado (`hlp_e2_seg`) | 49,4% | 20,4% | 30,1% | 41,1 s | 40,9 |
+| HLP lr fixo sobre a LLP "preso" | 48,0% | 19,8% | 32,2% | 41,8 s | 45,1 |
+
+Vértices da LLP "preso" (10 execuções): velocidade 57,0 / 27,8 / 15,2%; balanceado 53,6 / 22,0 / 24,4%; segurança 47,2 / 17,2 / 35,6%; suavidade 56,8 / 22,0 / 21,2% (sucesso / colisão / timeout). Todas as diferenças para a LLP E2 estão dentro de ~2 erros-padrão.
+
+**Leitura.**
+- A terminação `stuck` não ensinou a LLP a sair do impasse: no treino, a taxa de "preso" ficou em 22–24% nas 1000 iterações. Ela só encurta os episódios em que o robô congela.
+- Com lr fixo, a HLP agora aprende (desvio-padrão 0,60 → 0,51, entropia 2,73 → 2,23, recompensa −0,50 → −0,38), mas aprende a trocar colisão por robô preso: no treino, colisão 12% → 9%, preso 28% → 37%, sucesso 52% → 49%. Nos sucessos, w_seg fica alto em toda folga (0,57 abaixo de 0,3 m, 0,49 acima de 1 m) e w_vel no aberto cai para 0,26.
+- Isso mostra que a utilidade da HLP (tarefa + 0,38 × custo de segurança) favorece segurança acima do sucesso. O padrão "segurança no estreito, velocidade no aberto" da `hlp_e2_seg` apareceu numa HLP cujo lr tinha colapsado, ou seja, perto da inicialização, e não se manteve quando a HLP passou a otimizar de fato.
+
+## Rodada "causas": congelamento e suavidade (2026-11-30)
+
+**Diagnóstico** (LLP E2, 10 execuções por mundo, log por passo com comando e meta local, `logs/barn_eval/diag_causas`):
+- **Congelamento.** No fim dos timeouts o comando é exatamente (0, 0). A meta local está ~1,1 m à frente e alinhada (|ângulo| < 30° em 77–92% dos casos), e a largura livre até ela tem mediana de 0,69–0,76 m, mais que a largura do robô (0,43 m) em mais de 90% dos casos. Com w = (1, 0, 0), sem termos de segurança, o robô ainda congela em 12% dos episódios. Causa: na tarefa comum a todo w, parar para sempre custa ~−1,2 descontado e colidir custa −4,8, então congelar é ótimo sempre que a chance de bater ao tentar passa de ~25%. A terminação `stuck` de 8 s não mudou isso (parar ainda custava ~−2,5).
+- **Suavidade.** Nas últimas 500 iterações da E2, a magnitude por segundo da tarefa é 1,863, a de velocidade 0,176, a de segurança 0,075 e a de suavidade 0,0043. Com as escalas da E2, a suavidade pesava 0,10 (≈5% da tarefa) mesmo com w = (0, 0, 1). O comando é bang-bang: a variação de ω bate no limite de aceleração em 34–42% dos passos, e a aceleração angular troca de sinal em 18% deles, igual para todo w.
+
+**Mudanças.**
+- Escalas remedidas juntas pela regra do AMOR (Sec. 5) nas últimas 500 iterações da E2: velocidade 10,6, segurança 24,8, suavidade 432.
+- `stuck` com janela de 2 s e deslocamento mínimo de 0,1 m (parar passa a custar ~−4,0).
+- LLP treinada do zero (2500 iterações com currículo, seed 1), HLP com lr fixo (600 iterações) e avaliação no protocolo da apresentação. Script `logs/pipeline_logs/run_causas.sh`.
+
+**Critério fixado antes do teste:** timeout do w balanceado abaixo de 20%, e jerk angular do comando com w = (0, 0, 1) claramente abaixo do de w = (1, 0, 0).
+
+**Primeira tentativa interrompida.** Com as três escalas remedidas (10,6 / 24,8 / 432) e `stuck` de 2 s, a LLP do zero ficou em 14% de sucesso de treino na iteração 1173 (a E2 passava de 47% na 150), com ~70–90% dos episódios terminando como preso. Interrompida em 1173.
+
+**Ablações de 300 iterações** (currículo, seed 1; médias das iterações 250–299, ação estocástica e w aleatório):
+
+| | Escalas (vel / seg / suav) | `stuck` 2 s | Sucesso | Colisão | Timeout | Preso | Variação do comando |
+|---|---|---|---|---|---|---|---|
+| E2 (referência, it. 150–250) | 9,5 / 13,7 / 23 | não | 47% | 33–39% | 5–10% | — | — |
+| A | 10,6 / 24,8 / 432 | não | 26% | 47% | 20% | — | — |
+| B | 9,5 / 13,7 / 23 | sim | 47% | 24% | 1% | 20% | 0,0018 |
+| C | 9,5 / 13,7 / 432 | sim | 52% | 32% | 0% | 12% | 0,0014 |
+
+A segurança × 24,8 é o que travava o aprendizado; a suavidade × 432 não atrapalha. Configuração adotada: a da C. Logs em `logs/pipeline_logs/run_ablacoes_causas.log` e `abl_causas_C.log`.
+
+**Treino longo da C interrompido na iteração 1600.** A taxa de preso no treino subiu para 34%. Avaliação do `model_1600.pt` nos mundos de teste (10 execuções por mundo, `logs/barn_eval/causas_c_it1600`):
+
+| w | Sucesso | Colisão | Timeout | Jerk angular do comando |
+|---|---|---|---|---|
+| velocidade | 50,4% | 25,6% | 24,0% | 30,4 |
+| segurança | 47,0% | 10,6% | 42,4% | 25,4 |
+| balanceado | 50,0% | 20,2% | 29,8% | 29,0 |
+| suavidade | 51,2% | 22,8% | 26,0% | 31,1 |
+
+O timeout piorou em relação à E2 (balanceado 20,4%, velocidade 12,4%). A terminação `stuck` ensinou a política a usar a parada como saída terminal barata, que custa menos que colidir. O jerk caiu para todo w (~30 contra ~44 na E2), mas continua sem depender de w_suav. **A terminação `stuck` foi revertida.**
+
+**Por que o termo de suavidade não muda a ação.** Durante o treino, o ruído de exploração (desvio ~0,47 no espaço normalizado, ~0,24 m/s e ~0,7 rad/s por passo) é muito maior que o limite de variação do comando (0,06 m/s e 0,1 rad/s por passo). A recompensa de suavidade mede, portanto, sobretudo o ruído, e quase nada da ação média. Esta é uma estimativa calculada, não medida.
+
+**CAPS.** Foi adicionada a perda temporal do CAPS (Mysore et al., ICRA 2021), L_T = ||μ(s_t) − μ(s_{t+1})||₂, sobre a ação média. Cada par é ponderado pelo w_suav do episódio, e pares que cruzam o fim de um episódio são descartados. Ela entra pelo gancho de perda auxiliar do PPO do RSL-RL (`algorithms/moppo/caps.py`).
+
+**Ablações D** (300 iterações, seed 1, sem `stuck`, escalas 9,5 / 13,7 / 432). Avaliação nos **mundos de treino** (250 mundos, 2 execuções por mundo, `logs/barn_eval/ablacoes_d`), para não escolher hiperparâmetro pelo teste:
+
+| Config | w | Sucesso | Timeout | Jerk angular medido |
+|---|---|---|---|---|
+| C (com `stuck`, sem CAPS) | velocidade | 43,8% | 11,8% | 86,6 |
+| | balanceado | 46,6% | 15,2% | 84,4 |
+| | suavidade | 46,2% | 12,6% | 85,7 |
+| D1 (CAPS λ = 0,5) | velocidade | 26,8% | 3,0% | 57,6 |
+| | balanceado | 25,8% | 1,4% | 53,4 |
+| | suavidade | 17,0% | 3,0% | 44,4 |
+| D2 (D1 com γ = 0,999) | velocidade | 1,8% | 64,4% | 44,7 |
+| | balanceado | 0,4% | 77,2% | 62,4 |
+| | suavidade | 0,0% | 75,8% | 40,0 |
+
+- γ = 0,999 foi descartado.
+- O CAPS com λ = 0,5 quase elimina o timeout e torna o jerk dependente de w (44 em w_suav contra 58 em w_vel). Por outro lado, o sucesso cai, e o que sobra vira colisão.
+- A D1 difere da C também pela ausência de `stuck`. Por isso foram rodadas a D0 (sem CAPS, controle) e a D3 (λ = 0,1), em `logs/pipeline_logs/run_ablacoes_d_lambda.sh`.
+
+**D0, D4 e D5** (mesmo protocolo):
+- **D0** (escalas 9,5 / 13,7 / 432, sem CAPS, sem `stuck`): congelou. Nas iterações 250–299 do treino teve 1% de sucesso e 50% de timeout. A D1 é idêntica, exceto pelo CAPS, e ficou em 39% de sucesso e 3% de timeout. Portanto, a suavidade × 432 só não atrapalhava na C por causa do `stuck`. Não foi avaliada nos mundos.
+- **D4** (escalas da E2, 9,5 / 13,7 / 23, com CAPS λ = 0,5) e **D5** (o mesmo, com λ = 0,1). A referência é a própria E2 na iteração 300 (`abl_e2_s1/model_300.pt`), avaliada nos mesmos mundos:
+
+| Config | w | Sucesso | Colisão | Timeout | Jerk angular do comando |
+|---|---|---|---|---|---|
+| E2, it. 300 (sem CAPS) | velocidade | 28,0% | 31,0% | 41,0% | 21,6 |
+| | balanceado | 30,0% | 23,8% | 46,2% | 20,3 |
+| | suavidade | 31,0% | 25,2% | 43,8% | 21,0 |
+| D4 (CAPS λ = 0,5) | velocidade | 45,6% | 45,4% | 9,0% | 20,2 |
+| | balanceado | 44,6% | 44,2% | 11,2% | 19,1 |
+| | suavidade | 32,8% | 55,4% | 11,8% | 18,2 |
+| D5 (CAPS λ = 0,1) | velocidade | 35,8% | 32,0% | 32,2% | 20,8 |
+| | balanceado | 35,2% | 26,0% | 38,8% | 19,5 |
+| | suavidade | 36,8% | 26,2% | 37,0% | 19,8 |
+
+**Conclusões:**
+- O CAPS com λ = 0,5 ataca o congelamento: o timeout cai de 41–46% para 9–12%, e o sucesso sobe de 28–31% para 45%. A E2 já penalizava todos os termos de falha (`is_terminated_term` com `FAILURE_TERMS`); a `failure_terminated` só deixa de penalizar o passo em que o alvo também foi alcançado, então a diferença na LLP é o CAPS.
+- Na redução do jerk o efeito é pequeno: ~19 contra ~21 da E2. A dependência de w_suav também é pequena, ~10% (20,2 em w_vel contra 18,2 em w_suav), e w_suav custa sucesso, por causa de mais colisões.
+- O λ = 0,1 não basta.
+- Configuração escolhida para o treino longo: a da D4.
+
+**Treino longo com CAPS (D4, 2500 iterações, seed 1; interrompido antes da HLP).** Avaliação da LLP nos mundos de teste, com 10 execuções por mundo e o mesmo protocolo da tabela da E2:
+
+| w | Sucesso (CAPS / E2) | Colisão | Timeout | Jerk angular do comando |
+|---|---|---|---|---|
+| velocidade | 47,6% / 57,6% | 26,6% / 29,0% | 25,8% / 13,4% | 21,4 / 44,4 |
+| segurança | 50,0% / 46,0% | 18,4% / 13,6% | 31,6% / 40,4% | 20,4 / 39,5 |
+| balanceado | 53,4% / 56,2% | 21,8% / 24,2% | 24,8% / 19,6% | 21,1 / 44,0 |
+| suavidade | 48,0% / 57,2% | 30,4% / 24,8% | 21,6% / 18,0% | 20,7 / 44,5 |
+
+- **O ganho no congelamento visto no treino não aparece com a ação determinística.** No treino, a ação estocástica com w aleatório deu 14% de timeout contra 24% da E2; no teste, o timeout do w balanceado foi de 24,8%, contra 19,6% da E2.
+- **O jerk cai pela metade para todo w.**
+- **A dependência do jerk em w_suav continua fraca.** Teste de Wilcoxon pareado por mundo, de w_vel para w_suav: jerk angular −3,2% (p = 0,07) e jerk linear −7,4% (p = 0,016). O critério fixado antes do teste exigia redução maior que 10% com p < 0,05.
+- **Nenhum critério de troca foi cumprido. O CAPS fica desligado** (`caps_temporal_coef = 0`) e volta a ser só uma ablação.
+
+## Rodada final: configuração da E2, 3500 iterações, 3 seeds (iniciada em 2026-11-30, ~17h30)
+
+**Motivação.** A curva de treino da E2 ainda melhorava no fim: nas últimas 600 iterações, o sucesso subiu de 41% para 50% e a colisão caiu de 28% para 24%. O PPO de comparação vinha da v6, com outra observação e outros hiperparâmetros (γ = 0,99, entropia 0,005).
+
+**Receita, igual para todos os métodos:**
+- **LLP (MOPPO) e PPO:** 3500 iterações num treino único do zero, com o currículo atual (80 000 passos, termina na iteração 1250). A E2 tinha sido treinada em duas etapas, 800 iterações com currículo e depois 1700 sem.
+- **Hiperparâmetros compartilhados** em `JackalBarnPPORunnerCfg`: γ = 0,995, entropia 0,001, lr 1e-3 adaptativo e vantagem normalizada por mini-batch. Só a parte multiobjetivo difere entre LLP e PPO.
+- **HLP:** 600 iterações com lr fixo sobre a LLP de cada seed.
+- **Seeds 1, 2 e 3**, rodadas em sequência, porque em paralelo a vazão não melhora (rodada v6).
+- **Avaliação:** 50 mundos de teste, seed de avaliação 1. A LLP é avaliada nos 4 vértices com 10 execuções por mundo e no balanceado com 40; a HLP e o PPO com 40.
+- **Scripts:** `logs/pipeline_logs/run_final.sh` e `run_final_seed.sh`. Saída em `logs/barn_eval/final_s<seed>`.
+
+**Resultado (terminou em 2026-12-01, 7h10).** Média ± desvio entre as 3 seeds, 50 mundos de teste. Tabelas em `logs/barn_results_final{.csv,.md,_por_seed.csv}`. Testes de Wilcoxon pareados por mundo sobre a média das 3 seeds.
+
+| Política | Sucesso | Colisão | Timeout | T_APPLR (s) | Jerk angular |
+|---|---|---|---|---|---|
+| PPO | 52,6 ± 3,9% | 23,1 ± 1,6% | 24,4 ± 4,6% | 39,5 ± 2,5 | 30,4 ± 6,4 |
+| LLP balanceado (40 execuções) | 53,1 ± 4,0% | 26,3 ± 7,0% | 20,7 ± 3,1% | 39,2 ± 2,1 | 34,7 ± 4,7 |
+| HLP + LLP | 51,2 ± 2,9% | 21,2 ± 7,3% | 27,6 ± 6,9% | 40,4 ± 2,0 | 33,7 ± 4,7 |
+| Vértice velocidade (10) | 53,1 ± 6,9% | 34,7 ± 9,2% | 12,2 ± 2,4% | 39,0 ± 3,9 | 36,7 ± 4,0 |
+| Vértice segurança (10) | 46,8 ± 8,0% | 19,5 ± 4,5% | 33,7 ± 11,5% | 43,0 ± 5,0 | 32,3 ± 5,3 |
+| Vértice suavidade (10) | 55,6 ± 2,6% | 26,2 ± 8,9% | 18,2 ± 6,8% | 37,7 ± 1,2 | 35,6 ± 3,7 |
+
+- **PPO e MOPPO empatam:** sucesso p = 0,81; colisão e timeout também sem diferença significativa. No tercil difícil o PPO tem 46,6% contra 38,4% do MOPPO (p = 0,24) e 36,7% da HLP (p = 0,03, 17 mundos).
+- **Velocidade contra segurança funciona:** a colisão cai 44% (p < 0,001) e o timeout sobe de 12% para 34% (p < 0,001), na mesma ordem em cada seed.
+- **Suavidade continua sem efeito:** de w_vel para w_suav, o jerk angular cai 2,8% (p = 0,19) e o linear 0,7% (p = 0,50). O critério fixado antes (redução de 10% com p < 0,05) não é cumprido.
+- **HLP contra o balanceado:** colisão −19% (p = 0,03), timeout +33% (p < 0,001), sucesso sem diferença (p = 0,25). Contra o PPO, nenhum desfecho difere de forma significativa.
+- **A interpretação da HLP da seed 1 não se repete.** Nos episódios de sucesso, ρ(w_seg, folga) = −0,42 / +0,38 / +0,20 nas seeds 1 / 2 / 3. Nas seeds 2 e 3, w_seg fica entre 0,3 e 0,7 em todo o percurso e é maior no aberto. Em nenhuma seed w_vel sobe no aberto. A leitura da seed 1, "mais segurança no estreito", teria sido uma conclusão errada tirada de uma seed só.
+
+**Fronteira de Pareto (2026-12-01, 9h28–10h18).** A LLP de cada seed foi avaliada em mais 6 preferências, completando com os vértices e o centro uma grade de passo 1/3 no simplex (10 pontos). O protocolo foi o mesmo, com 10 execuções por mundo (`logs/pipeline_logs/run_pareto.sh`, saídas `final_s<seed>/llp_w_*`). Figura gerada por `scripts/tools/plot_pareto_barn.py` em `rl_nav/media/pareto_barn.pdf`, no formato da Fig. 4 do AMOR: eixos com maior = melhor (episódios sem colisão e sem timeout), pontos dominados claros, fronteira com borda e X no peso uniforme.
+- **Fronteira:** no plano colisão × timeout, 8 das 10 preferências são não dominadas e vão de segurança (19,5% / 33,7%) a velocidade (34,7% / 12,2%). Ficam fora o centro e (2/3, 1/3, 0).
+- **Suavidade:** o vértice de suavidade (26,2% / 18,2%) cai no meio da fronteira, então w_suav age como um perfil de risco intermediário.
+- **PPO e HLP:** o PPO (23,1% / 24,4%) fica ligeiramente abaixo da curva e domina por pouco (1/3, 2/3, 0), dentro do desvio entre seeds. A HLP (21,2% / 27,6%) fica sobre a fronteira, perto do extremo cauteloso.

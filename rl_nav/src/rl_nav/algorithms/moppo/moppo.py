@@ -22,6 +22,7 @@ from rsl_rl.models.mlp_model import MLPModel
 from rsl_rl.utils.utils import resolve_class, resolve_obs_groups
 from tensordict import TensorDict
 
+from .caps import PreferenceWeightedCAPS
 from .rollout_storage import MOPPORolloutStorage
 from rl_nav.utils.morl_metrics import compute_ugpi_lcb
 
@@ -42,6 +43,7 @@ class MOPPO(PPO):
         ugpi_lcb_type: str = "t_test",
         ugpi_lambda: float = 1.0,
         ugpi_ensemble_size: int = 4,
+        caps_temporal_coef: float = 0.0,
         **kwargs,
     ) -> None:
         ppo_params = inspect.signature(PPO.__init__).parameters
@@ -72,6 +74,8 @@ class MOPPO(PPO):
                 "alive",
             ],
         }
+        if caps_temporal_coef > 0.0:
+            self.symmetry = PreferenceWeightedCAPS(storage, caps_temporal_coef)
         dist = getattr(self.actor, "distribution", None)
         if dist is not None and hasattr(dist, "std_range"):
             dist.std_range = [0.05, 0.85]
@@ -194,3 +198,10 @@ class MOPPO(PPO):
 
         if not self.normalize_advantage_per_mini_batch:
             st.advantages = (st.advantages - st.advantages.mean()) / (st.advantages.std() + 1e-8)
+
+    def update(self) -> dict[str, float]:
+        losses = super().update()
+        if isinstance(self.symmetry, PreferenceWeightedCAPS):
+            losses["caps_temporal"] = losses.pop("symmetry")
+        return losses
+

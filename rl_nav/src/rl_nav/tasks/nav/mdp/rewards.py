@@ -22,6 +22,13 @@ if TYPE_CHECKING:
     from isaaclab.sensors import RayCaster
 
 
+def failure_terminated(env: ManagerBasedRLEnv) -> torch.Tensor:
+    """1 no passo em que o episodio termina em falha, pela mesma regra da avaliacao (``episode_outcome``)."""
+    from rl_nav.tasks.nav.mdp.terminations import episode_outcome
+
+    return episode_outcome(env.termination_manager)[1].float()
+
+
 def progress_toward_target(
     env: ManagerBasedRLEnv,
     robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),

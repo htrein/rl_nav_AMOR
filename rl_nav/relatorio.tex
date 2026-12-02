@@ -13,6 +13,7 @@
 \usepackage{microtype}
 \usepackage{fancyhdr}
 \usepackage{graphicx}
+\usepackage{placeins}
 \graphicspath{{media/}}
 
 % Header
@@ -35,8 +36,7 @@
 \maketitle
 
 \begin{abstract}
-Autonomous mobile robot navigation in tight and cluttered environments requires balancing competing objectives: reaching the destination quickly, keeping a safe distance from obstacles, and generating smooth velocity commands. Classical local planners depend on hand-tuned parameters that must be readjusted for each type of environment, while standard reinforcement learning compresses all criteria into a fixed scalar reward, so changing the desired navigation profile requires retraining. We propose AMOR-Nav, an adaptation of the AMOR framework (Adaptive Character Control through Multi-Objective Reinforcement Learning) to ground robot navigation with the Clearpath Jackal. A low-level policy (LLP), trained with Multi-Objective Proximal Policy Optimization (MOPPO) in NVIDIA Isaac Lab, outputs velocity commands at 25~Hz conditioned on a preference vector over progress, safety and smoothness. A high-level policy (HLP) running at 5~Hz reads only on-board sensing (LiDAR and a local goal computed from a LiDAR-built costmap) and adjusts the preference vector online. We evaluate the framework on 50 held-out worlds of the BARN benchmark against a single-objective PPO policy and MOPPO with fixed preferences, measuring success, traversal time, motion smoothness, obstacle clearance and how the chosen preferences relate to the local geometry.
-% Frase com os resultados principais: a preencher depois da avaliacao com 3 seeds.
+Autonomous mobile robot navigation in tight and cluttered environments requires balancing competing objectives: reaching the destination quickly, keeping a safe distance from obstacles, and generating smooth velocity commands. Classical local planners depend on hand-tuned parameters that must be readjusted for each type of environment, while standard reinforcement learning compresses all criteria into a fixed scalar reward, so changing the desired navigation profile requires retraining. We propose AMOR-Nav, an adaptation of the AMOR framework (Adaptive Character Control through Multi-Objective Reinforcement Learning) to ground robot navigation with the Clearpath Jackal. A low-level policy (LLP), trained with Multi-Objective Proximal Policy Optimization (MOPPO) in NVIDIA Isaac Lab, outputs velocity commands at 25~Hz conditioned on a preference vector over progress, safety and smoothness. A high-level policy (HLP) running at 5~Hz reads only on-board sensing (LiDAR and a local goal computed from a LiDAR-built costmap) and adjusts the preference vector online. We evaluate the framework on 50 held-out worlds of the BARN benchmark against a single-objective PPO policy and MOPPO with fixed preferences, measuring success, traversal time, motion smoothness, obstacle clearance and how the chosen preferences relate to the local geometry. Over three seeds, and trained with the same recipe, the preference-conditioned policy matches the success rate of single-objective PPO (53\% in both cases) while allowing the trade-off between speed and caution to be changed without retraining: the safety preference has 44\% fewer collisions than the speed preference, at the cost of more episodes in which the robot stops until the time limit. The hierarchical policy reduces collisions relative to MOPPO with a fixed central preference but stops more often, and the relation between its chosen preferences and the obstacle clearance was not consistent across seeds. The smoothness objective did not make commands smoother when prioritized, and we trace this, as well as the stopping behavior, to the structure of the reward.
 \end{abstract}
 
 \keywords{Autonomous Navigation \and Multi-Objective Reinforcement Learning \and Mobile Robots \and Isaac Lab \and BARN Benchmark}
@@ -47,15 +47,13 @@ A navegação autônoma de robôs móveis em ambientes com obstáculos exige equ
 
 Planejadores locais tradicionais, como o \textit{Dynamic Window Approach} (DWA) \cite{fox1997dwa}, dependem de parâmetros ajustados manualmente antes da operação, que precisam ser reajustados para cada novo tipo de ambiente. Com parâmetros fixos, o robô pode ter dificuldade para passar por locais estreitos ou navegar de forma excessivamente lenta em áreas abertas. O APPLR \cite{xiao2021applr} resolve parte desse problema ajustando os parâmetros do DWA com aprendizado por reforço, mas os próprios autores observam que o movimento resultante fica menos suave em espaços confinados e apontam recompensas de suavidade como trabalho futuro.
 
-O Aprendizado por Reforço (\textit{Reinforcement Learning}, RL) permite aprender políticas de controle diretamente da experiência. No entanto, a formulação padrão com recompensa escalar combina todos os critérios (velocidade, distância e suavidade) em uma única soma ponderada com pesos fixos. Para mudar o perfil de navegação do robô, tornando-o mais cauteloso ou mais rápido, é preciso retreinar a política.
+O Aprendizado por Reforço permite aprender políticas de controle diretamente da experiência. No entanto, a formulação padrão com recompensa escalar combina todos os critérios (velocidade, distância e suavidade) em uma única soma ponderada com pesos fixos. Para mudar o perfil de navegação do robô, tornando-o mais cauteloso ou mais rápido, é preciso retreinar a política.
 
 Para contornar esse problema, propomos o \textbf{AMOR-Nav}. O projeto adapta a ideia central do AMOR \cite{alegre2025amor}, criado para o controle de personagens simulados e de um robô bípede, à navegação do robô móvel Clearpath Jackal, de quatro rodas e direção diferencial, plataforma padrão do BARN \cite{xiao2022barnchallenge}. O sistema opera em dois níveis:
 \begin{enumerate}
     \item \textbf{Política de Baixo Nível (LLP):} treinada com MOPPO (\textit{Multi-Objective Proximal Policy Optimization}) \cite{alegre2025amor} no simulador NVIDIA Isaac Lab \cite{mittal2025isaaclab}. Roda a 25~Hz e recebe, além das observações do robô, um vetor de preferências $\mathbf{w} \in \Delta^2$ com a importância relativa de progresso, segurança e suavidade. Uma única rede é treinada para todo o simplex de preferências, de modo que mudar o perfil não exige retreino.
     \item \textbf{Política de Alto Nível (HLP):} roda a 5~Hz e ajusta $\mathbf{w}$ a partir dos sensores de bordo, com o objetivo de aumentar a prioridade de segurança em trechos estreitos e a de velocidade em áreas abertas.
 \end{enumerate}
-
-O documento está organizado da seguinte forma: a Seção~\ref{sec:relacionados} apresenta os trabalhos relacionados; a Seção~\ref{sec:metodologia} descreve a formulação do problema, a arquitetura hierárquica, a configuração de simulação e o protocolo de avaliação; a Seção~\ref{sec:resultados} apresenta os resultados no benchmark BARN; a Seção~\ref{sec:discussao} discute os resultados; e a Seção~\ref{sec:conclusao} traz as considerações finais.
 
 \section{Trabalhos Relacionados}
 \label{sec:relacionados}
@@ -65,26 +63,23 @@ O DWA \cite{fox1997dwa} é um dos planejadores locais reativos mais utilizados e
 
 Xu et al. propuseram o APPLR \cite{xiao2021applr}, em que o DWA faz parte do ambiente e uma política treinada com TD3 atua no espaço de parâmetros do planejador, escolhendo um novo conjunto de parâmetros a cada 2~s. A observação contém o scan do LiDAR, o ângulo até uma meta local cerca de 1~m à frente no caminho global e os parâmetros anteriores. O AMOR-Nav também usa apenas sensores de bordo e uma meta local no caminho global, mas a política gera diretamente os comandos de velocidade linear e angular a 25~Hz, sem um planejador clássico na malha de controle.
 
-\subsection{Simulação em GPU e Aprendizado por Reforço}
-O treinamento de políticas de navegação por RL requer milhões de passos de interação com o ambiente. O NVIDIA Isaac Lab \cite{mittal2025isaaclab} simula centenas de robôs em paralelo na GPU, mantendo estados e observações na memória gráfica. Essa paralelização viabiliza algoritmos on-policy como o PPO \cite{schulman2017ppo}, seguindo a abordagem de treino massivamente paralelo de Rudin et al. \cite{rudin2022learning}. Neste trabalho, o PPO e o MOPPO são implementados sobre a biblioteca RSL-RL \cite{schwarke2025rslrl}, do Robotic Systems Lab do ETH Zürich, integrada ao Isaac Lab.
-
 \subsection{Aprendizado por Reforço Multiobjetivo (MORL)}
-O aprendizado por reforço multiobjetivo trata tarefas em que a recompensa é um vetor com termos concorrentes \cite{yang2019moppo}. Em vez de convergir para uma única solução de compromisso, uma política condicionada a um vetor de preferências pode cobrir o conjunto de soluções de Pareto com uma única rede \cite{yang2019moppo}. O AMOR \cite{alegre2025amor} treina uma política desse tipo com MOPPO, sorteando as preferências no simplex por uma distribuição de Dirichlet, e mostra que os pesos podem ser ajustados depois do treino, inclusive por uma política de alto nível que os modifica dinamicamente para resolver novas tarefas. Alegre et al. \cite{alegre2026gpi} propõem ainda métodos baseados em \textit{Generalized Policy Improvement} para escolher as preferências usadas no treino de forma eficiente; esses métodos não são usados neste trabalho.
+O aprendizado por reforço multiobjetivo trata tarefas em que a recompensa é um vetor com termos concorrentes \cite{yang2019moppo}. Em vez de convergir para uma única solução de compromisso, uma política condicionada a um vetor de preferências pode cobrir o conjunto de soluções de Pareto com uma única rede \cite{yang2019moppo}. O AMOR \cite{alegre2025amor} treina uma política desse tipo com MOPPO, sorteando as preferências no simplex por uma distribuição de Dirichlet, e mostra que os pesos podem ser ajustados depois do treino, inclusive por uma política de alto nível que os modifica dinamicamente para resolver novas tarefas.
 
 \subsection{Benchmark BARN}
 O BARN (\textit{Benchmark for Autonomous Robot Navigation}) \cite{perille2020barn} avalia algoritmos de navegação em ambientes com obstáculos densos. Ele contém 300 mundos gerados por autômatos celulares, com diferentes níveis de dificuldade, e usa o Clearpath Jackal como plataforma de referência.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\linewidth]{barn_mundos.pdf}
-\caption{Quatro mundos do BARN \cite{perille2020barn} vistos de cima, como carregados no simulador, em ordem crescente de dificuldade (os mesmos da Fig.~1 de \cite{xiao2022barnchallenge}). O robô parte de baixo e deve chegar ao alvo no topo; o caminho de referência é o do próprio dataset. O retângulo preto é o Jackal em escala ($0{,}508 \times 0{,}43$~m). Figura gerada por \texttt{scripts/tools/plot\_barn\_worlds.py}.}
+\includegraphics[width=0.7\linewidth]{barn_mundos.pdf}
+\caption{Quatro mundos do BARN \cite{perille2020barn} vistos de cima, como carregados no simulador, em ordem crescente de dificuldade (os mesmos da Fig.~1 de \cite{xiao2022barnchallenge}). O robô parte de baixo e deve chegar ao alvo no topo; o caminho de referência é o do próprio dataset. O retângulo preto é o Jackal em escala ($0{,}508 \times 0{,}43$~m).}
 \label{fig:barn_mundos}
 \end{figure}
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\linewidth]{barn_mundos_isaac.png}
-\caption{Os mesmos mundos da Fig.~\ref{fig:barn_mundos} no simulador NVIDIA Isaac Lab, vistos de trás da partida. O Jackal aparece na posição inicial, os cilindros em vermelho, as paredes de contenção em azul e o alvo como uma esfera verde. Imagens geradas por \texttt{scripts/tools/render\_barn\_worlds\_sim.py}.}
+\caption{Os mesmos mundos da Fig.~\ref{fig:barn_mundos} no simulador NVIDIA Isaac Lab, vistos de trás da partida. O Jackal aparece na posição inicial, os cilindros em vermelho, as paredes de contenção em azul e o alvo como uma esfera verde.}
 \label{fig:barn_isaac}
 \end{figure}
 
@@ -105,7 +100,7 @@ O problema é modelado como um Processo de Decisão de Markov Multiobjetivo (MOM
 \paragraph{Observações do ator ($\mathcal{S}$):}
 O vetor de observação da LLP é
 \begin{equation}
-    \tilde{s}_t = [s_t, \mathbf{w}_t]^T \in \mathbb{R}^{741},
+    \tilde{s}_t = [s_t, \mathbf{w}_t]^T \in \mathbb{R}^{745},
 \end{equation}
 composto por:
 \begin{enumerate}
@@ -115,13 +110,13 @@ composto por:
     \item \textbf{LiDAR 2D:} $o_{\text{lidar}} \in \mathbb{R}^{720}$, cobrindo $270^\circ$, normalizado em $[0, 1]$ com corte em $2{,}0$~m;
     \item \textbf{Última ação:} $\mathbf{a}_{t-1} \in \mathbb{R}^2$;
     \item \textbf{Metas locais:} $o_{\text{local}} \in \mathbb{R}^6$, três pontos a cerca de 0,5, 1,0 e 1,5~m à frente no caminho global;
+    \item \textbf{Últimos comandos aplicados:} $\mathbf{u}_{t-1}, \mathbf{u}_{t-2} \in \mathbb{R}^2$, os pares $(v, \omega)$ normalizados, necessários porque a recompensa de suavidade depende da segunda diferença do comando;
     \item \textbf{Preferências:} $\mathbf{w}_t \in \Delta^2$.
 \end{enumerate}
-O total é $2 + 2 + 6 + 720 + 2 + 6 + 3 = 741$ entradas.
 
-Como no APPLR \cite{xiao2021applr}, o caminho global é calculado por Dijkstra sobre um mapa de custo construído apenas com os impactos do LiDAR observados no episódio, e a meta local fica cerca de 1~m à frente nesse caminho. O caminho é recalculado a 5~Hz. Os pontos adicionais a 0,5 e 1,5~m permitem antecipar curvas. Nenhuma posição real de obstáculo é fornecida ao ator. Como no \textit{costmap\_2d} do ROS \cite{ros_costmap2d}, as células a menos do raio inscrito do robô de um obstáculo são proibidas para o centro do robô; usamos 0,265~m, o raio inscrito do \textit{footprint} de navegação oficial do Jackal (0,42 $\times$ 0,33~m com 0,1~m de margem) \cite{jackal_navigation}. Com um raio menor, o caminho passava por frestas mais estreitas que o robô.
+Como no APPLR \cite{xiao2021applr}, o caminho global é calculado por Dijkstra sobre um mapa de custo construído apenas com os impactos do LiDAR observados no episódio, e a meta local fica cerca de 1~m à frente nesse caminho. O caminho é recalculado a 5~Hz, frequência escolhida por nós. Os pontos adicionais a 0,5 e 1,5~m permitem antecipar curvas. Nenhuma posição real de obstáculo é fornecida ao ator. Como no \textit{costmap\_2d} do ROS \cite{ros_costmap2d}, as células a menos do raio inscrito do robô de um obstáculo são proibidas para o centro do robô; usamos 0,265~m, o raio inscrito do \textit{footprint} de navegação oficial do Jackal (0,42 $\times$ 0,33~m com 0,1~m de margem) \cite{jackal_navigation}. Com um raio menor, o caminho passava por frestas mais estreitas que o robô.
 
-A HLP recebe as mesmas observações, com a última ação da LLP substituída pela última ação da própria HLP ($\mathbf{z}_{t-1} \in \mathbb{R}^3$), o que dá 742 entradas.
+A HLP recebe as mesmas observações, com a última ação da LLP substituída pela última ação da própria HLP ($\mathbf{z}_{t-1} \in \mathbb{R}^3$) e $\mathbf{w}_t$ substituído pela última preferência escolhida ($\mathbf{w}_{t-1}$), o que dá 746 entradas.
 
 \paragraph{Ações ($\mathcal{A}$):}
 A LLP emite comandos normalizados, mapeados para
@@ -136,9 +131,9 @@ Os termos de recompensa se dividem em termos de tarefa e termos específicos de 
     \item \textbf{Tarefa:} progresso em direção à meta local, bônus ao alcançar a meta, penalidade de desalinhamento com a meta local, penalidade constante por passo (análoga ao termo por passo do APPLR \cite{xiao2021applr}) e penalidade de colisão.
     \item \textbf{Progresso ($R_{\text{prog}}$):} velocidade linear na direção da meta local.
     \item \textbf{Segurança ($R_{\text{seg}}$):} penalidade pela redução da folga entre o retângulo do chassi e os obstáculos detectados pelo LiDAR ao longo do arco de movimento comandado, e penalidade por velocidade excessiva perto de obstáculos.
-    \item \textbf{Suavidade ($R_{\text{suav}}$):} penalidade pela variação entre comandos sucessivos ($\|\mathbf{a}_t - \mathbf{a}_{t-1}\|_2^2$) e pela velocidade angular.
+    \item \textbf{Suavidade ($R_{\text{suav}}$):} penalidades pela primeira e pela segunda diferença do comando aplicado, $\|\mathbf{u}_t - \mathbf{u}_{t-1}\|_2^2$ e $\|\mathbf{u}_t - 2\mathbf{u}_{t-1} + \mathbf{u}_{t-2}\|_2^2$, com as escalas 1,5 e 0,45 que o AMOR atribui a esses dois termos no robô \cite{alegre2025amor}. A adaptação de ações de juntas para o comando $(v, \omega)$ é própria.
 \end{itemize}
-Os termos de tarefa entram nos três objetivos. Assim, toda preferência exige chegar à meta sem colidir, papel que o AMOR atribui ao bônus de sobrevivência comum a todos os objetivos \cite{alegre2025amor}. Em um treino preliminar com objetivos disjuntos, ficar parado maximizava segurança e suavidade, e a política deixava de avançar para a maioria das preferências. Como as magnitudes dos termos diferem, o AMOR atribui uma escala prévia a cada termo \cite{alegre2025amor}. Aqui, por escolha própria, a escala de cada termo específico é a razão entre a magnitude média da tarefa e a do termo, medida nesse treino preliminar; assim, no vértice de cada objetivo o termo específico pesa o mesmo que a tarefa.
+Os termos de tarefa entram nos três objetivos. Assim, toda preferência exige chegar à meta sem colidir, papel que o AMOR atribui ao bônus de sobrevivência comum a todos os objetivos \cite{alegre2025amor}. Como as magnitudes dos termos diferem, o AMOR atribui uma escala prévia a cada termo \cite{alegre2025amor}. Aqui, por escolha própria, a escala de cada termo específico é a razão entre a magnitude média por episódio da tarefa e a do termo, medida nos mundos de treino (velocidade e segurança numa versão anterior da LLP; suavidade num treino curto de 200 iterações), de modo que no vértice de cada objetivo o termo específico pesa o mesmo que a tarefa. As escalas resultantes são 9,5 (velocidade), 13,7 (segurança) e 23,0 (suavidade).
 
 \subsection{Arquitetura Hierárquica}
 
@@ -152,50 +147,150 @@ normalizada por mini-batch como no AMOR \cite{alegre2025amor}. A cada episódio,
 O crítico é assimétrico \cite{pinto2018asymmetric}: além das observações do ator, recebe a distância restante e a posição relativa ao caminho de referência do mapa completo, informação que só existe no simulador. O ator usa apenas os sensores de bordo, de modo que a política executada não depende do mapa.
 
 \paragraph{Política de Alto Nível (HLP):}
-Com a LLP congelada, a HLP é treinada com PPO a 5~Hz, um passo de decisão a cada 5 passos da LLP. Ela gera logits $\mathbf{z}_t \in \mathbb{R}^3$, convertidos em preferências por uma função softmax e suavizados por uma média móvel exponencial:
-\begin{equation}
-    \mathbf{w}_t = (1 - \alpha)\, \mathbf{w}_{t-1} + \alpha\, \text{softmax}(\mathbf{z}_t), \quad \alpha = 0{,}4.
-\end{equation}
-A recompensa da HLP tem um termo de \textit{shaping} por potencial da distância restante até a meta, com o mesmo $\gamma = 0{,}99$ do agente e potencial terminal nulo, o que preserva a política ótima \cite{ng1999shaping}. Os desfechos terminais somam, em caso de sucesso, a métrica $S_{\text{BARN}}$ definida abaixo, e uma penalidade de $-2$ em caso de colisão ou de tempo esgotado. Como no BARN estourar o tempo limite é uma falha, o tempo esgotado é tratado como fim de episódio, sem estimar o valor de continuar (\textit{bootstrapping}); assim a penalidade e o potencial nulo no fim são coerentes com Ng et al. \cite{ng1999shaping}.
+Com a LLP congelada, a HLP é treinada com PPO a 5~Hz, um passo de decisão a cada 5 passos da LLP. Ela gera logits $\mathbf{z}_t \in \mathbb{R}^3$, convertidos em preferências por uma função softmax, $\mathbf{w}_t = \text{softmax}(\mathbf{z}_t)$, mantidas durante os 5 passos da LLP.
+
+A HLP maximiza uma utilidade fixa definida pelo projetista, escolhendo $\mathbf{w}$ conforme o estado, como no cenário de MORL com função de utilidade conhecida \cite{hayes2022practical}. A recompensa da HLP tem um termo de \textit{shaping} por potencial da distância restante até a meta, com o mesmo $\gamma = 0{,}99$ do agente e potencial terminal nulo, o que preserva a política ótima \cite{ng1999shaping}. Os desfechos terminais somam, em caso de sucesso, a métrica $S_{\text{BARN}}$ definida abaixo, e uma penalidade de $-2$ em caso de colisão ou de tempo esgotado. Como no BARN estourar o tempo limite é uma falha, o tempo esgotado é tratado como fim de episódio, sem estimar o valor de continuar, assim a penalidade e o potencial nulo no fim são coerentes com Ng et al. \cite{ng1999shaping}. Por fim, a recompensa da HLP inclui o custo de segurança da LLP (os mesmos dois termos de segurança, com os mesmos parâmetros), multiplicado por $\lambda = 0{,}38$. O valor de $\lambda$ segue a regra de escala do AMOR \cite{alegre2025amor}: a razão entre as magnitudes por episódio da tarefa e do custo, medidas em 20 iterações nos mundos de treino. Sem esse custo, a HLP aprendia a dar peso à velocidade perto dos obstáculos, porque frear só lhe custava tempo. Nenhuma regra liga $\mathbf{w}$ à folga: o custo só existe perto de obstáculos, e o treino decide quando vale aumentar $w_{\text{seg}}$.
 
 \subsection{Ambiente de Simulação e Treinamento}
-O treinamento é feito no NVIDIA Isaac Lab \cite{mittal2025isaaclab} com o motor de física Newton (solver MuJoCo Warp), passo de simulação de 10~ms e decisão da LLP a cada 4 passos (25~Hz). Cada episódio dura no máximo 50~s. A LLP e o PPO são treinados por 2500 iterações de 64 passos em 128 ambientes paralelos, e a HLP por 1000 iterações em 64 ambientes; nos treinos preliminares, as curvas de treino já haviam estabilizado antes desses limites.
+O treinamento é feito no NVIDIA Isaac Lab \cite{mittal2025isaaclab}, que simula centenas de robôs em paralelo na GPU e mantém estados e observações na memória gráfica. Essa paralelização fornece os milhões de passos de interação de que algoritmos on-policy como o PPO precisam, na abordagem de treino massivamente paralelo de Rudin et al. \cite{rudin2022learning}. O PPO e o MOPPO são implementados sobre a biblioteca RSL-RL \cite{schwarke2025rslrl}, integrada ao Isaac Lab. A física usa o motor Newton (solver MuJoCo Warp), com passo de simulação de 10~ms e decisão da LLP a cada 4 passos (25~Hz). Cada episódio dura no máximo 50~s. O atrito das rodas (0,5 a 1,25, faixa padrão do \textit{legged\_gym}, código de Rudin et al. \cite{rudin2022learning}) e uma carga extra na base (0 a 5~kg) são randomizados, como na randomização da dinâmica de Peng et al. \cite{peng2018dynamics}.
 
-Os mundos do BARN estão ordenados por dificuldade crescente \cite{xiao2022barnchallenge}, então um teste contíguo (por exemplo, mundos 250 a 299) avaliaria só os mais difíceis. Como no APPLR \cite{xiao2021applr}, os 50 mundos de teste são sorteados, com semente fixa para reprodutibilidade, e os 250 restantes são usados no treino. O treino da LLP segue um currículo \cite{bengio2009curriculum}: começa com o terço mais fácil dos mundos de treino e libera os demais linearmente ao longo da primeira metade do treino. O atrito das rodas (0,5 a 1,25, faixa padrão do \textit{legged\_gym}, código de Rudin et al. \cite{rudin2022learning}) e uma carga extra na base (0 a 5~kg) são randomizados \cite{tobin2017domain}.
+A dificuldade dos mundos do BARN tende a crescer com o índice \cite{perille2020barn}: medimos correlação de Spearman entre $-0{,}58$ e $-0{,}60$ entre o índice e as métricas de dificuldade de Perille et al. Assim, um teste contíguo (por exemplo, mundos 250 a 299) ficaria concentrado nos mais difíceis. Como no APPLR \cite{xiao2021applr}, os 50 mundos de teste são sorteados, com semente fixa para reprodutibilidade, e os 250 restantes são usados no treino.
+
+A LLP e o PPO mono-objetivo usam exatamente a mesma receita de treino: 3500 iterações de 64 passos em 128 ambientes paralelos (cerca de 28,7 milhões de passos), a mesma rede, $\gamma = 0{,}995$, coeficiente de entropia 0,001, taxa de aprendizado inicial $10^{-3}$ com o esquema adaptativo do RSL-RL e vantagens normalizadas por mini-batch. Só a parte multiobjetivo difere. Os dois seguem o mesmo currículo \cite{bengio2009curriculum}: o treino começa com o terço mais fácil dos mundos de treino e libera os demais linearmente até a iteração 1250, a partir da qual todos são usados. 
+
+A HLP é treinada sobre a LLP congelada de cada seed, por 600 iterações de 32 decisões em 64 ambientes. Ela usa taxa de aprendizado fixa de $3 \times 10^{-4}$, o valor do PPO original em controle contínuo \cite{schulman2017ppo}. Cada método é treinado com 3 seeds.
 
 \subsection{Protocolo e Métricas de Avaliação}
-A avaliação usa os 50 mundos de teste, nunca vistos no treino, com a política determinística e o último checkpoint de cada treino, sem seleção pelo desempenho no teste. As linhas comparadas são o PPO mono-objetivo, o MOPPO com preferências fixas (o centro do simplex e cada vértice) e o AMOR-Nav (HLP + LLP). O PPO e a LLP usam o mesmo número de amostras de treino; a HLP é treinada depois, com amostras adicionais. Cada mundo é executado 40 vezes por seed, exceto nos vértices do simplex, com 10 execuções por mundo.
+A avaliação usa os 50 mundos de teste, nunca vistos no treino, com a política determinística e o último checkpoint de cada treino, sem seleção pelo desempenho no teste. As linhas comparadas são o PPO mono-objetivo, o MOPPO com preferências fixas (o centro do simplex e cada vértice) e o AMOR-Nav (HLP + LLP). Cada mundo é executado 40 vezes por seed, exceto na varredura de preferências fixas (vértices e Figura~\ref{fig:pareto}), com 10 execuções por mundo. Os resultados são a média entre as 3 seeds, com o desvio padrão entre seeds, e as comparações entre métodos usam o teste de Wilcoxon pareado por mundo sobre a média de cada mundo nas 3 seeds. Todas as escolhas de hiperparâmetros e ablações da Seção~\ref{sec:ablacoes} foram feitas nos mundos de treino.
 \begin{itemize}
     \item \textbf{Sucesso, colisão e tempo esgotado:} porcentagem de episódios em cada desfecho, que são mutuamente exclusivos.
     \item \textbf{Tempo de travessia ($T_{\text{APPLR}}$):} tempo do episódio em caso de sucesso; em caso de falha, o limite de 50~s mais 20~s de penalidade, como no APPLR \cite{xiao2021applr}.
-    \item \textbf{Métrica do BARN ($S_{\text{BARN}}$):} métrica do BARN Challenge na regra da 3ª edição \cite{xiao2024barnchallenge}, $S_{\text{BARN}} = \mathbb{1}_{\text{sucesso}} \cdot T_{\text{opt}} / \text{clip}(T, 2T_{\text{opt}}, 8T_{\text{opt}})$, em que $T_{\text{opt}}$ é o comprimento do caminho ótimo dividido por 2~m/s. O valor máximo é 0,5.
-    \item \textbf{Suavidade:} valor RMS do jerk linear e angular, calculado por diferenças finitas da velocidade medida da base.
+    \item \textbf{Métrica do BARN ($S_{\text{BARN}}$):} métrica do BARN Challenge na regra da 3ª edição \cite{xiao2024barnchallenge}, $S_{\text{BARN}} = \mathbb{I}_{\text{sucesso}} \cdot T_{\text{opt}} / \text{clip}(T, 2T_{\text{opt}}, 8T_{\text{opt}})$, em que $\mathbb{I}_{\text{sucesso}}$ vale 1 se o robô chega ao alvo e 0 caso contrário, $T$ é o tempo do episódio e $T_{\text{opt}}$ é o comprimento do caminho ótimo dividido por 2~m/s. O valor máximo é 0,5.
+    \item \textbf{Suavidade:} valor RMS do jerk linear e angular do comando aplicado $(v, \omega)$, calculado por diferenças finitas a 25~Hz.
     \item \textbf{Folga:} fração do tempo com folga entre o chassi e o obstáculo mais próximo abaixo de 0,10~m.
-    \item \textbf{Adaptação da HLP:} correlação de Spearman entre $w_{\text{seg}}$ e a folga local, e preferência média por tercil de folga.
-    \item \textbf{Dificuldade:} sucesso separado por tercil de dificuldade dos mundos de teste.
+    \item \textbf{Adaptação da HLP:} correlação de Spearman entre cada componente de $\mathbf{w}$ e a folga local, e preferência média por tercil de folga. A análise usa só os episódios de sucesso, porque nos episódios de tempo esgotado o robô fica parado na maior parte do tempo e dominaria as médias.
+    \item \textbf{Dificuldade:} sucesso separado por tercil do índice dos mundos de teste (0--99, 100--199 e 200--299).
 \end{itemize}
 
 \section{Resultados Experimentais}
 \label{sec:resultados}
 
-% A preencher com a tabela gerada por scripts/tools/aggregate_barn_results.py (media e desvio entre 3 seeds):
-% - comparativo PPO, MOPPO com w fixo e AMOR-Nav (sucesso, colisao, timeout, T_APPLR, S_BARN, jerk, folga);
-% - vertices de w da LLP (fronteira entre velocidade, seguranca e suavidade);
-% - interpretabilidade da HLP (correlacao de Spearman e w por tercil de folga);
-% - sucesso por tercil de dificuldade.
+\subsection{Comparação com o PPO}
+A Tabela~\ref{tab:principal} compara o PPO, a LLP com a preferência central e o AMOR-Nav. O PPO, treinado com a mesma receita da LLP, alcança o mesmo sucesso do MOPPO ($52{,}6\%$ contra $53{,}1\%$, $p = 0{,}81$), e as diferenças de colisão e de tempo esgotado entre os dois também não são significativas. Em relação ao MOPPO com a preferência central, o AMOR-Nav reduz a colisão em cerca de 19\% ($p = 0{,}03$) e aumenta o tempo esgotado em cerca de 33\% ($p < 0{,}001$), sem diferença significativa no sucesso. Em relação ao PPO, o AMOR-Nav não difere de forma significativa em nenhum dos três desfechos.
+
+Por dificuldade, os três métodos têm sucesso parecido no tercil fácil (68 a 71\%). No tercil difícil, o PPO tem $46{,}6 \pm 3{,}7\%$ de sucesso, contra $38{,}4 \pm 6{,}0\%$ do MOPPO e $36{,}7 \pm 3{,}9\%$ do AMOR-Nav. Só a diferença entre o PPO e o AMOR-Nav é significativa ($p = 0{,}03$), em 17 mundos.
+
+\begin{table}[htbp]
+\centering
+\caption{Resultados nos 50 mundos de teste (40 execuções por mundo e seed), média $\pm$ desvio padrão entre 3 seeds. Jerk angular em rad/s$^3$.}
+\label{tab:principal}
+\small
+\begin{tabular}{lcccccc}
+\toprule
+Método & Sucesso (\%) & Colisão (\%) & T. esg. (\%) & $T_{\text{APPLR}}$ (s) & $S_{\text{BARN}}$ & Jerk ang. \\
+\midrule
+PPO & $52{,}6 \pm 3{,}9$ & $23{,}1 \pm 1{,}6$ & $24{,}4 \pm 4{,}6$ & $39{,}5 \pm 2{,}5$ & $0{,}246 \pm 0{,}023$ & $30{,}4 \pm 6{,}4$ \\
+MOPPO, $\mathbf{w} = (\nicefrac{1}{3}, \nicefrac{1}{3}, \nicefrac{1}{3})$ & $53{,}1 \pm 4{,}0$ & $26{,}3 \pm 7{,}0$ & $20{,}7 \pm 3{,}1$ & $39{,}2 \pm 2{,}1$ & $0{,}248 \pm 0{,}013$ & $34{,}7 \pm 4{,}7$ \\
+AMOR-Nav (HLP + LLP) & $51{,}2 \pm 2{,}9$ & $21{,}2 \pm 7{,}3$ & $27{,}6 \pm 6{,}9$ & $40{,}4 \pm 2{,}0$ & $0{,}239 \pm 0{,}018$ & $33{,}7 \pm 4{,}7$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Preferências Fixas}
+A Tabela~\ref{tab:vertices} mostra a LLP nos vértices do simplex. A preferência por velocidade tem o menor tempo esgotado e a maior taxa de colisão. A preferência por segurança reduz a colisão em 44\% ($p < 0{,}001$) e a fração de tempo com folga baixa a menos da metade, mas o robô para com mais frequência: o tempo esgotado sobe de 12\% para 34\% ($p < 0{,}001$). A mesma ordem aparece em cada uma das 3 seeds. O sucesso fica entre 47 e 56\% nos três vértices. O vértice de suavidade não produz comandos mais suaves. Em relação ao vértice de velocidade, o jerk angular cai 2,8\% ($p = 0{,}19$) e o linear 0,7\% ($p = 0{,}50$), abaixo do critério fixado antes da avaliação (redução de pelo menos 10\% com $p < 0{,}05$).
+
+\begin{table}[htbp]
+\centering
+\caption{LLP com preferências fixas nos 50 mundos de teste (10 execuções por mundo e seed), média $\pm$ desvio padrão entre 3 seeds. Jerk linear em m/s$^3$ e angular em rad/s$^3$.}
+\label{tab:vertices}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccccc}
+\toprule
+$\mathbf{w}$ & Sucesso (\%) & Colisão (\%) & T. esg. (\%) & $T_{\text{APPLR}}$ (s) & Jerk lin. & Jerk ang. & Folga $< 0{,}1$~m (\%) \\
+\midrule
+$(1, 0, 0)$ & $53{,}1 \pm 6{,}9$ & $34{,}7 \pm 9{,}2$ & $12{,}2 \pm 2{,}4$ & $39{,}0 \pm 3{,}9$ & $14{,}3 \pm 1{,}2$ & $36{,}7 \pm 4{,}0$ & $6{,}8 \pm 1{,}4$ \\
+$(0, 1, 0)$ & $46{,}8 \pm 8{,}0$ & $19{,}5 \pm 4{,}5$ & $33{,}7 \pm 11{,}5$ & $43{,}0 \pm 5{,}0$ & $14{,}9 \pm 2{,}1$ & $32{,}3 \pm 5{,}3$ & $3{,}2 \pm 0{,}7$ \\
+$(0, 0, 1)$ & $55{,}6 \pm 2{,}6$ & $26{,}2 \pm 8{,}9$ & $18{,}2 \pm 6{,}8$ & $37{,}7 \pm 1{,}2$ & $14{,}2 \pm 1{,}6$ & $35{,}6 \pm 3{,}7$ & $6{,}7 \pm 0{,}1$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A Figura~\ref{fig:pareto}, no formato da figura de fronteiras de Pareto do AMOR \cite{alegre2025amor}, estende essa análise a 10 preferências de uma grade com passo $\nicefrac{1}{3}$ no simplex. Oito preferências são não dominadas e formam uma fronteira contínua: mover $\mathbf{w}$ de velocidade para segurança troca tempo esgotado por menos colisões. O vértice de suavidade fica no meio da fronteira, ou seja, $w_{\text{suav}}$ atua como um perfil de risco intermediário, e não como um objetivo de suavidade. O PPO fica ligeiramente além da curva, mas a diferença é menor que a variação entre seeds (Tabela~\ref{tab:principal}), e corresponde a um único ponto da troca, enquanto o MOPPO percorre a fronteira inteira sem retreino. O AMOR-Nav fica sobre a fronteira, perto do extremo seguro, sem estendê-la.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.6\linewidth]{pareto_barn.pdf}
+\caption{Fronteira de Pareto da LLP nos 50 mundos de teste, média de 3 seeds. Cada ponto azul é uma preferência fixa da grade com passo $\nicefrac{1}{3}$ no simplex (10 execuções por mundo e seed); os de borda escura são não dominados, e o \textsf{X} é o peso uniforme. PPO e AMOR-Nav usam 40 execuções por mundo e seed. O desvio entre seeds é de até 9 pontos percentuais em cada eixo.}
+\label{fig:pareto}
+\end{figure}
+
+\FloatBarrier
+\subsection{Adaptação da HLP}
+A Tabela~\ref{tab:hlp} mostra, para cada seed, a relação entre a preferência escolhida pela HLP e a folga local, nos episódios de sucesso. O comportamento não é consistente entre seeds. Na seed 1, a HLP aumenta o peso de segurança onde a passagem é estreita: a correlação de Spearman entre $w_{\text{seg}}$ e a folga é $-0{,}42$, e $w_{\text{seg}}$ cai de 0,29 no tercil mais estreito para 0,02 no mais aberto. Nas seeds 2 e 3 a correlação é positiva. Nelas, $w_{\text{seg}}$ é alto em todo o percurso e maior nos trechos abertos. Em nenhuma seed a HLP prioriza a velocidade nos trechos abertos.
+
+Nos trechos abertos a escolha é arbitrária. Longe dos obstáculos os termos de segurança são nulos, a velocidade da base já fica entre 0,86 e 0,93~m/s, perto do limite de 1,0~m/s, e o peso de suavidade não muda a ação, de modo que $\mathbf{w}$ quase não afeta a recompensa da HLP. Nos trechos estreitos, o custo de segurança da recompensa favorece $w_{\text{seg}}$, mas o custo de tempo do robô que freia favorece $w_{\text{vel}}$. Cada seed convergiu para um equilíbrio diferente entre os dois.
+
+\begin{table}[htbp]
+\centering
+\caption{Preferência média da HLP por tercil de folga nos episódios de sucesso, por seed. A folga média dos tercis é de cerca de 0,27, 0,80 e 2,0~m. $\rho$ é a correlação de Spearman entre $w_{\text{seg}}$ e a folga.}
+\label{tab:hlp}
+\small
+\begin{tabular}{ccccccc}
+\toprule
+ & & \multicolumn{3}{c}{$w_{\text{seg}}$} & \multicolumn{2}{c}{$w_{\text{vel}}$} \\
+\cmidrule(lr){3-5} \cmidrule(lr){6-7}
+Seed & $\rho$ & Estreito & Médio & Aberto & Estreito & Aberto \\
+\midrule
+1 & $-0{,}42$ & 0,29 & 0,14 & 0,02 & 0,38 & 0,18 \\
+2 & $+0{,}38$ & 0,32 & 0,46 & 0,61 & 0,31 & 0,20 \\
+3 & $+0{,}20$ & 0,50 & 0,62 & 0,67 & 0,29 & 0,28 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Diagnóstico e Ablações}
+\label{sec:ablacoes}
+
+\paragraph{Robô parado.} Nos episódios de tempo esgotado, o robô termina parado, com comando $(0, 0)$, diante de passagens transitáveis: a meta local está cerca de 1~m à frente e alinhada com o robô, e a largura livre até ela é maior que a do robô em mais de 90\% dos casos. Isso ocorre mesmo com $\mathbf{w} = (1, 0, 0)$, que não tem termos de segurança. A causa está na recompensa de tarefa. Como o Isaac Lab multiplica as recompensas pelo passo de tempo, ficar parado até o fim do episódio custa cerca de $-1{,}2$ em retorno descontado, e colidir custa $-4{,}8$. Parar compensa sempre que o risco de bater ao tentar passar supera cerca de 25\%.
+
+\paragraph{Suavidade sem efeito.} Mesmo com $\mathbf{w} = (0, 0, 1)$, os termos de suavidade pesam cerca de 5\% da tarefa. Além disso, durante o treino o ruído de exploração da política (cerca de 0,24~m/s e 0,7~rad/s por passo) é muito maior que a variação máxima do comando em um passo (0,06~m/s e 0,1~rad/s). A recompensa de suavidade mede, portanto, principalmente o ruído, e não a ação média que a política executa na avaliação.
+
+\paragraph{Ablações.} Testamos três correções em treinos de 300 iterações, avaliados nos mundos de treino (Tabela~\ref{tab:ablacoes}). Aumentar a escala da suavidade de 23 para 432 fez a política parar de avançar (1\% de sucesso). Tratar o robô parado por 2~s como falha reduziu o tempo esgotado no treino curto, mas em um treino de 1600 iterações a política passou a usar a parada como um fim de episódio mais barato que a colisão, e o tempo esgotado no teste subiu de 20\% para 30\%. Por fim, a regularização temporal do CAPS \cite{mysore2021caps} penaliza $\|\pi(s_t) - \pi(s_{t+1})\|_2$, a distância entre as ações da política em estados consecutivos; aplicamos a perda à ação média e a ponderamos por $w_{\text{suav}}$ (adaptação própria). Em um treino de 2500 iterações, o CAPS reduziu o jerk à metade, mas igualmente para todos os $\mathbf{w}$, e o tempo esgotado no teste não caiu (24,8\% contra 19,6\% sem CAPS). Nenhuma das três correções entrou na configuração final.
+
+\begin{table}[htbp]
+\centering
+\caption{Ablações de 300 iterações avaliadas nos mundos de treino com $\mathbf{w} = (\nicefrac{1}{3}, \nicefrac{1}{3}, \nicefrac{1}{3})$ (2 execuções por mundo).}
+\label{tab:ablacoes}
+\small
+\begin{tabular}{lcccc}
+\toprule
+Configuração & Sucesso & Colisão & T. esg. & Jerk ang. \\
+\midrule
+Base (escala de suavidade 23) & 30,0\% & 23,8\% & 46,2\% & 20,3 \\
+Suavidade 432 + parado 2~s como falha & 46,6\% & 38,2\% & 15,2\% & 34,0 \\
+Base + CAPS ($\lambda_T = 0{,}5$) & 44,6\% & 44,2\% & 11,2\% & 19,1 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Discussão}
 \label{sec:discussao}
 
-% A preencher depois dos resultados.
+O resultado mais importante deste trabalho é negativo: com a mesma receita de treino, o PPO mono-objetivo alcança o mesmo sucesso que o MOPPO. A vantagem do MOPPO está na flexibilidade: uma única rede cobre o simplex de preferências, e a troca entre rapidez e cautela da Tabela~\ref{tab:vertices} é obtida apenas mudando $\mathbf{w}$, sem o treino separado por perfil que o PPO exigiria. Essa troca, porém, muda o tipo de falha (colisão ou parada) mais do que a taxa de sucesso.
+
+A HLP reduz a colisão em relação ao MOPPO com preferência fixa, mas aumenta o tempo esgotado na mesma medida, e o sucesso não muda. Ela também não supera o PPO. A análise de $\mathbf{w}$ mostra o comportamento pretendido, mais segurança onde a folga é pequena, em apenas uma das 3 seeds. Com uma seed só, teríamos concluído que a HLP aprendeu a adaptação desejada.
+
+O principal limite do sistema é o robô parado. A análise da Seção~\ref{sec:ablacoes} mostra que o problema está na própria economia da recompensa de tarefa, em que parar custa muito menos que colidir. As mudanças que testamos para atacá-lo (penalizar a parada como falha ou regularizar a ação) apenas deslocaram falhas de uma categoria para outra. Como a preferência por segurança e a HLP atuam justamente fazendo a LLP frear, esse limite reduz o ganho que ambas podem trazer.
+
+O objetivo de suavidade não funcionou como objetivo condicionado. Como mostra a Seção~\ref{sec:ablacoes}, os termos de diferença do comando, adaptados do AMOR, medem principalmente o ruído de exploração, e nem um peso maior nem o CAPS tornaram a suavidade dependente da preferência.
+
+As principais limitações do estudo são: todos os resultados são em simulação; foram usadas só 3 seeds, e a variação entre elas (até 9 pontos percentuais na colisão) é da ordem de várias das diferenças entre métodos; o limite de 1,0~m/s, abaixo dos 2,0~m/s do Jackal, reduz o espaço de troca entre velocidade e segurança; e a análise da HLP mede correlações, não causalidade.
 
 \section{Conclusão}
 \label{sec:conclusao}
 
-% A preencher depois dos resultados.
-
-\section*{Agradecimentos}
-Os autores agradecem à Universidade Federal do Rio Grande do Sul (UFRGS) e ao Instituto de Informática pelo apoio e infraestrutura disponibilizada para o desenvolvimento deste trabalho.
+Apresentamos o AMOR-Nav, uma adaptação do AMOR à navegação de um robô de tração diferencial no benchmark BARN, com uma política de baixo nível condicionada a preferências, treinada com MOPPO no Isaac Lab, e uma política de alto nível que ajusta as preferências a partir dos sensores de bordo. Nos 50 mundos de teste, a política condicionada alcança o mesmo sucesso de um PPO treinado com a mesma receita e permite trocar rapidez por cautela sem retreino. A política hierárquica reduz a taxa de colisão em relação à preferência fixa, ao custo de mais episódios com o robô parado, e a relação entre as preferências escolhidas e a folga local não se repetiu entre as seeds. O objetivo de suavidade, na forma adaptada do AMOR, não produziu comandos mais suaves quando priorizado, porque a sua recompensa mede principalmente o ruído de exploração. Como trabalhos futuros, apontamos uma recompensa de tarefa em que parar diante de uma passagem transitável não seja vantajoso, um objetivo de suavidade definido sobre a ação média da política, um limite de velocidade mais próximo do real para ampliar a troca entre velocidade e segurança, uma recompensa da HLP em que a escolha de $\mathbf{w}$ tenha efeito mensurável em todo o percurso, e a validação no robô físico.
 
 \bibliographystyle{unsrt}
 \bibliography{references}

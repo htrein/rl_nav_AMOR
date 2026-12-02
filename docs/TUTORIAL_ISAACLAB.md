@@ -205,7 +205,7 @@ O benchmark **BARN (Benchmark for Autonomous Robot Navigation)** da UT Austin (P
 * **Divisão de Mundos (APPLR / Xu et al., ICRA 2021)**: 250 de treino e 50 de teste não vistos, sorteados com `numpy.random.default_rng(0).permutation(300)[:50]` (`BARN_TEST_WORLDS` em `barn_loader.py`). A dificuldade cresce com o índice como tendência (Spearman entre −0,58 e −0,60 com as métricas de Perille et al.), então um teste contíguo (`250..299`) ficaria concentrado nos mais difíceis.
 * **Estimativa de Tempo de Treinamento**:
   * Com `--num_envs 128`, cada iteração coleta $128 \times 64 = 8.192$ passos.
-  * Para $2.000$ iterações ($16{,}38$ milhões de passos), a execução completa em GPU leva aproximadamente **60 minutos** (throughput de $\sim 4.500$ passos/s).
+  * As $3.500$ iterações da rodada final ($28{,}7$ milhões de passos) levam cerca de **1 h 40 min** por treino (cerca de 1,7 s por iteração; o PPO da seed 3 levou 5.827 s). Rodar dois treinos em paralelo na mesma GPU não aumenta o throughput total (`docs/DIARIO_TREINOS.md`).
   * Os checkpoints são salvos a cada 50 iterações ($\sim 3$ minutos) em `logs/rsl_rl/jackal_barn_moppo/<timestamp>/model_<iter>.pt`.
 
 * **Costmap e recompensas**: o costmap do ator é inflado pelo raio inscrito oficial do Jackal ($0{,}265$ m, `jackal_navigation`). Os pesos de recompensa e a divisão em objetivos estão em `barn_env_cfg.py` (`BarnRewardsCfg`) e `agents/moppo_cfg.py` (`BARN_OBJECTIVE_TERM_MAPPING`), documentados em `docs/ATRIBUICAO_E_ORIGEM.md`, Seções I e T.
@@ -215,9 +215,9 @@ O benchmark **BARN (Benchmark for Autonomous Robot Navigation)** da UT Austin (P
 ### Treinamento da Política de Alto Nível (HLP — AMOR + APPLR)
 A HLP congela os pesos da LLP multiobjetivo e aprende a selecionar dinamicamente as preferências de Pareto $w_t \in \Delta^2$ a cada macro-passo ($0.20\text{ s}$, $5\text{ Hz}$):
 ```bash
-# Treino da HLP (64 ambientes, 300 iteracoes); o checkpoint da LLP congelada e obrigatorio
-uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 300 \
-  env.llp_checkpoint_path=$(realpath <dir_llp>/model_2498.pt)
+# Treino da HLP (64 ambientes, 600 iteracoes); o checkpoint da LLP congelada e obrigatorio
+uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 600 \
+  env.llp_checkpoint_path=$(realpath <dir_llp>/model_3499.pt)
 
 # Monitoramento via TensorBoard
 uv run tensorboard --logdir logs/rsl_rl/jackal_barn_hlp --port 6007
@@ -262,4 +262,4 @@ uv run python scripts/tools/play_barn.py --world 200 --record-bag bags/barn_worl
 ### 11.5 Próximos Passos de Pesquisa e Desenvolvimento
 1. **Freio de segurança da LLP**: nos timeouts o robô para com espaço para girar; o objetivo de segurança precisa reduzir a velocidade sem congelar a política.
 2. **Suavidade que responda a $\mathbf{w}$**: candidata não verificada, exploração correlacionada no tempo (gSDE; Raffin, Kober e Stulp, CoRL 2021).
-3. **Seeds**: repetir LLP e HLP com 3 seeds para reportar média e desvio.
+3. **Adaptação da HLP entre seeds**: na rodada final com 3 seeds, a correlação entre $w_{\text{seg}}$ e a folga é negativa só na seed 1; nas seeds 2 e 3 a HLP mantém $w_{\text{seg}}$ alto também no aberto, onde $\mathbf{w}$ quase não muda a ação da LLP.

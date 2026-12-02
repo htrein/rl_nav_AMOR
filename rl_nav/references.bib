@@ -93,8 +93,9 @@
   year      = {2019}
 }
 
-% Onde foi usado: trabalho relacionado (relatorio.tex) e rl_nav/src/rl_nav/utils/morl_metrics.py
-% O que foi usado: Citado como trabalho relacionado. A penalidade LCB em moppo.py (use_ugpi_lcb) so se
+% Onde foi usado: rl_nav/src/rl_nav/utils/morl_metrics.py (metricas EU e MUL). Nao e citado no relatorio atual,
+%   entao nao aparece na lista de referencias.
+% O que foi usado: Metricas EU e MUL. A penalidade LCB em moppo.py (use_ugpi_lcb) so se
 %   inspira no uGPI, nao o reproduz, e fica desligada no treino.
 @article{alegre2026gpi,
   author    = {Alegre, Lucas N. and Bazzan, Ana L. C. and Roijers, Diederik M. and Now{\'e}, Ann and da Silva, Bruno C.},
@@ -144,14 +145,15 @@
 }
 
 % Onde foi usado: rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py (wheel_friction, payload_mass)
-% O que foi usado: Randomizacao de dominio do atrito das rodas e da massa da base.
-@inproceedings{tobin2017domain,
-  author    = {Tobin, Josh and Fong, Rachel and Ray, Alex and Schneider, Jonas and Zaremba, Wojciech and Abbeel, Pieter},
-  title     = {Domain Randomization for Transferring Deep Neural Networks from Simulation to the Real World},
-  booktitle = {IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)},
-  pages     = {23--30},
-  year      = {2017},
-  doi       = {10.1109/IROS.2017.8202133}
+% O que foi usado: Randomizacao da dinamica no treino (Tab. I do artigo: massa dos elos, massa e atrito do objeto).
+%   Substitui Tobin et al. (IROS 2017), que randomiza so propriedades visuais (texturas, luz, camera).
+@inproceedings{peng2018dynamics,
+  author    = {Peng, Xue Bin and Andrychowicz, Marcin and Zaremba, Wojciech and Abbeel, Pieter},
+  title     = {Sim-to-Real Transfer of Robotic Control with Dynamics Randomization},
+  booktitle = {IEEE International Conference on Robotics and Automation (ICRA)},
+  pages     = {3803--3810},
+  year      = {2018},
+  doi       = {10.1109/ICRA.2018.8460528}
 }
 
 % Onde foi usado: rl_nav/src/rl_nav/tasks/nav/barn_hlp_env.py (recompensa da HLP)
@@ -216,4 +218,29 @@
   title        = {jackal\_navigation: parametros de navegacao do Jackal (costmap\_common\_params.yaml)},
   howpublished = {\url{https://github.com/jackal/jackal}},
   note         = {Acesso em 25 nov. 2026}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_hlp_env_cfg.py (utilidade da HLP)
+% O que foi usado: cenario de MORL com funcao de utilidade conhecida; a HLP maximiza uma utilidade fixa
+%   (tarefa mais custo de seguranca) escolhendo w conforme o estado.
+@article{hayes2022practical,
+  author    = {Hayes, Conor F. and R{\u{a}}dulescu, Roxana and Bargiacchi, Eugenio and K{\"a}llstr{\"o}m, Johan and Macfarlane, Matthew and Reymond, Mathieu and Verstraeten, Timothy and Zintgraf, Luisa M. and Dazeley, Richard and Heintz, Fredrik and others},
+  title     = {A practical guide to multi-objective reinforcement learning and planning},
+  journal   = {Autonomous Agents and Multi-Agent Systems},
+  volume    = {36},
+  number    = {1},
+  pages     = {26},
+  year      = {2022},
+  doi       = {10.1007/s10458-022-09552-y}
+}
+
+% Onde foi usado: rl_nav/src/rl_nav/algorithms/moppo/caps.py (caps_temporal_coef em moppo_cfg.py)
+% O que foi usado: perda temporal L_T = ||pi(s_t) - pi(s_{t+1})||_2 sobre a acao media, somada a perda do PPO.
+%   A ponderacao por w_suav e o valor de lambda_T sao proprios; o termo espacial L_S nao e usado.
+@inproceedings{mysore2021caps,
+  author    = {Mysore, Siddharth and Mabsout, Bassel and Mancuso, Renato and Saenko, Kate},
+  title     = {Regularizing Action Policies for Smooth Control with Reinforcement Learning},
+  booktitle = {IEEE International Conference on Robotics and Automation (ICRA)},
+  year      = {2021},
+  doi       = {10.1109/ICRA48506.2021.9561138}
 }

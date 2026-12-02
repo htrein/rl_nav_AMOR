@@ -269,8 +269,7 @@ class RewardsCfg:
         weight=-1.5,
     )
     collision_penalty = RewTerm(
-        func=mdp.is_terminated_term,
-        params={"term_keys": list(mdp.FAILURE_TERMS)},
+        func=mdp.failure_terminated,
         weight=-125.0,
     )
     action_rate = RewTerm(func=mdp.action_rate_l2, weight=-0.02)

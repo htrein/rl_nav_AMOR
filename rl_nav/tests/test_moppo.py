@@ -531,3 +531,41 @@ def test_vector_reward_applies_prior_scales():
         alg.act(obs)
     alg.process_env_step(obs, torch.zeros(4), torch.zeros(4), {})
     assert torch.allclose(alg.storage.rewards[0, 0], torch.tensor([1.0, -9.0, 1.0]))
+
+
+def test_caps_loss_scales_with_smoothness_preference_and_ignores_episode_ends():
+    from rl_nav.algorithms.moppo.caps import PreferenceWeightedCAPS
+
+    steps, envs = 3, 2
+    obs = TensorDict({"policy": torch.tensor([[[0.0], [0.0]], [[1.0], [1.0]], [[3.0], [3.0]]])}, batch_size=[steps, envs])
+    storage = SimpleNamespace(
+        num_transitions_per_env=steps,
+        num_envs=envs,
+        observations=obs,
+        dones=torch.zeros(steps, envs, 1),
+        preferences=torch.tensor([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]).expand(steps, envs, 3).clone(),
+    )
+    actor = lambda o: o["policy"]  # noqa: E731
+    caps = PreferenceWeightedCAPS(storage, coef=1.0)
+
+    torch.manual_seed(0)
+    loss_both = caps.compute_loss(actor, None, 4096)
+    storage.preferences[..., 2] = 0.0
+    assert caps.compute_loss(actor, None, 4096).item() == 0.0
+    storage.preferences[..., 2] = 1.0
+    storage.dones[...] = 1.0
+    assert caps.compute_loss(actor, None, 4096).item() == 0.0
+    # Env 1 tem w_suav = 1 e saltos de 1 e 2 na acao; env 0 tem w_suav = 0: media ~ (0 + 1,5) / 2.
+    assert abs(loss_both.item() - 0.75) < 0.05
+
+
+def test_ppo_baseline_shares_moppo_training_hyperparameters():
+    from rl_nav.tasks.nav.config.jackal.agents.moppo_cfg import JackalBarnMOPPORunnerCfg
+    from rl_nav.tasks.nav.config.jackal.agents.rsl_rl_ppo_cfg import JackalBarnPPORunnerCfg
+
+    ppo, moppo = JackalBarnPPORunnerCfg(), JackalBarnMOPPORunnerCfg()
+    for name in ("gamma", "lam", "entropy_coef", "learning_rate", "schedule", "normalize_advantage_per_mini_batch"):
+        assert getattr(ppo.algorithm, name) == getattr(moppo.algorithm, name), name
+    assert (ppo.max_iterations, ppo.num_steps_per_env) == (moppo.max_iterations, moppo.num_steps_per_env)
+    assert ppo.algorithm.class_name != moppo.algorithm.class_name
+    assert moppo.algorithm.caps_temporal_coef == 0.0

@@ -65,7 +65,7 @@ from .agents.moppo_cfg import BARN_OBJECTIVE_TERM_MAPPING
 from .jackal_cfg import JACKAL_CFG
 
 
-# Metade do treino da LLP (2500 iteracoes x 64 passos por ambiente) com currículo de dificuldade.
+# Curriculo de dificuldade ate a iteracao 1250 (64 passos por ambiente por iteracao); o treino final tem 3500.
 CURRICULUM_STEPS = 80_000
 WHEEL_FRICTION_RANGE = (0.5, 1.25)
 PAYLOAD_MASS_RANGE_KG = (0.0, 5.0)
@@ -247,7 +247,7 @@ class BarnEventCfg:
         },
     )
 
-    # Randomizacao de dominio (Tobin et al., IROS 2017): atrito das rodas na faixa usada pelo
+    # Randomizacao da dinamica (Peng et al., ICRA 2018: massa e atrito): atrito das rodas na faixa usada pelo
     # legged_gym (Rudin et al., CoRL 2021) e carga extra na base dentro do payload do Jackal.
     wheel_friction = EventTerm(
         func=mdp.randomize_rigid_body_material,
@@ -337,8 +337,7 @@ class BarnRewardsCfg(RewardsCfg):
         weight=-2.5,
     )
     collision_penalty = RewTerm(
-        func=mdp.is_terminated_term,
-        params={"term_keys": list(mdp.FAILURE_TERMS)},
+        func=mdp.failure_terminated,
         weight=-120.0,
     )
     speed_near_obstacle_penalty = RewTerm(

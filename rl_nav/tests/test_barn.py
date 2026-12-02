@@ -514,3 +514,26 @@ def test_hlp_utility_includes_llp_safety_cost():
         assert getattr(hlp, name).func is getattr(llp, name).func
         assert getattr(hlp, name).params == getattr(llp, name).params
         assert getattr(hlp, name).weight == HLP_SAFETY_COST_SCALE * getattr(llp, name).weight
+
+
+def test_failure_penalty_counts_failures_but_not_success_or_timeout():
+    from types import SimpleNamespace
+
+    from rl_nav.tasks.nav.mdp.rewards import failure_terminated
+
+    terms = {
+        "target_reached": torch.tensor([False, True, False, False]),
+        "collision": torch.tensor([True, True, False, False]),
+        "impact": torch.tensor([False, False, True, False]),
+    }
+    manager = SimpleNamespace(active_terms=list(terms), get_term=terms.__getitem__)
+    env = SimpleNamespace(termination_manager=manager)
+    assert failure_terminated(env).tolist() == [1.0, 0.0, 1.0, 0.0]
+
+
+def test_hlp_uses_fixed_learning_rate():
+    from rl_nav.tasks.nav.config.jackal.agents.hlp_ppo_cfg import JackalBarnHLPPPORunnerCfg
+
+    algorithm = JackalBarnHLPPPORunnerCfg().algorithm
+    assert algorithm.schedule == "fixed"
+    assert algorithm.learning_rate == 3.0e-4

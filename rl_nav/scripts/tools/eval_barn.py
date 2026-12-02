@@ -77,6 +77,7 @@ args_cli.headless = True
 app_launcher = AppLauncher(args_cli)
 simulation_app = app_launcher.app
 
+import isaaclab.utils.math as math_utils
 from isaaclab.envs.manager_based_rl_env import ManagerBasedRLEnv
 from isaaclab_newton.physics import MJWarpSolverCfg, NewtonCfg
 from isaaclab_rl.entrypoints.backends.train_rsl_rl import check_rsl_rl_version, handle_deprecated_rsl_rl_cfg
@@ -90,7 +91,7 @@ from rl_nav.tasks.nav.barn_loader import (
     load_barn_dataset_tensors,
 )
 from rl_nav.tasks.nav.barn_hlp_env import JackalBarnHLPEnv
-from rl_nav.tasks.nav.mdp.terminations import episode_outcome
+from rl_nav.tasks.nav.mdp.terminations import FAILURE_TERMS, episode_outcome
 from rl_nav.tasks.nav.config.jackal.agents.hlp_ppo_cfg import JackalBarnHLPPPORunnerCfg
 from rl_nav.tasks.nav.config.jackal.agents.moppo_cfg import JackalBarnMOPPORunnerCfg
 from rl_nav.tasks.nav.config.jackal.agents.rsl_rl_ppo_cfg import JackalBarnPPORunnerCfg
@@ -241,6 +242,7 @@ def main() -> None:
         ep_steps = torch.zeros(num_envs, device=args_cli.device, dtype=torch.long)
         ep_success = torch.zeros(num_envs, device=args_cli.device, dtype=torch.bool)
         ep_collided = torch.zeros(num_envs, device=args_cli.device, dtype=torch.bool)
+        ep_failure_term = [""] * num_envs
         ep_time_s = torch.zeros(num_envs, device=args_cli.device)
         # Suavidade sobre o comando aplicado, que e o que a politica controla; a velocidade medida da base
         # carrega a vibracao do contato roda-chao do skid-steer e fica como metrica secundaria.
@@ -262,7 +264,9 @@ def main() -> None:
             if w_t is not None:
                 pref_sum[mask] += w_t[mask]
             if args_cli.step_log:
-                local_y = robot.data.root_pos_w.torch[:, 1] - env.scene.env_origins[:, 1]
+                local_xy = robot.data.root_pos_w.torch[:, :2] - env.scene.env_origins[:, :2]
+                yaw = math_utils.euler_xyz_from_quat(robot.data.root_quat_w.torch)[2]
+                local_goal = env._barn_cached_local_goal
                 for i in mask[:valid_count].nonzero().flatten().tolist():
                     row = {
                         "world_idx": batch_slice[i],
@@ -271,7 +275,13 @@ def main() -> None:
                         "v_mps": round(float(vel[i, 0]), 4),
                         "omega_radps": round(float(vel[i, 1]), 4),
                         "clearance_m": round(float(clearance[i]), 4),
-                        "y_m": round(float(local_y[i]), 3),
+                        "x_m": round(float(local_xy[i, 0]), 3),
+                        "y_m": round(float(local_xy[i, 1]), 3),
+                        "yaw_rad": round(float(yaw[i]), 4),
+                        "cmd_v": round(float(command[i, 0]), 4),
+                        "cmd_w": round(float(command[i, 1]), 4),
+                        "goal_lx": round(float(local_goal[i, 0]), 3),
+                        "goal_ly": round(float(local_goal[i, 1]), 3),
                     }
                     if w_t is not None:
                         row.update({f"w{k}": round(float(w_t[i, k]), 4) for k in range(3)})
@@ -310,6 +320,11 @@ def main() -> None:
                     succ, coll = episode_outcome(env.termination_manager)
                     ep_success[newly_done] = succ[newly_done]
                     ep_collided[newly_done] = coll[newly_done]
+                    for name in FAILURE_TERMS:
+                        if name in env.termination_manager.active_terms:
+                            hit = env.termination_manager.get_term(name) & newly_done & coll
+                            for i in hit.nonzero().flatten().tolist():
+                                ep_failure_term[i] = ep_failure_term[i] or name
                     ep_time_s[newly_done] = ep_steps[newly_done].float() * step_dt
                 completed[newly_done] = True
 
@@ -337,6 +352,7 @@ def main() -> None:
                 "success": int(succ_flag),
                 "collided": int(coll_flag),
                 "timeout": int(timeout_flag),
+                "failure_term": ep_failure_term[i],
                 "actual_time_s": round(actual_time_s, 4),
                 "applr_time_s": round(applr_time_s, 4),
                 "optimal_path_m": round(opt_len_m, 4),

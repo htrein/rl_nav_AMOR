@@ -19,7 +19,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
 | **Amostragem no Simplex de Pareto** | **Alegre et al. (AMOR)** | Literatura (SIGGRAPH 2025) | Amostragem estocástica de Dirichlet $\mathbf{w} \sim \text{Dir}(\boldsymbol{\alpha})$ |
 | **Benchmark BARN (300 Mundos)** | **UT Austin (`BARN_dataset` / `the-barn-challenge`)** | Literatura Aberta (IEEE SSRR 2020; IEEE ICRA 2021) | Adaptação procedural em GPU (`barn_loader.py`, `barn_env_cfg.py`, `eval_barn.py`) |
 | **Política Hierárquica (HLP - AMOR + APPLR)** | **Disney Research (AMOR) / UT Austin (APPLR)** | Literatura (SIGGRAPH 2025 / ICRA 2021) | Implementação em `barn_hlp_env.py`, `barn_hlp_env_cfg.py`, `hlp_ppo_cfg.py` |
-| **Planejador Global A* com Custo Inflacionado e Replanejamento 1 Hz** | **ROS Navigation Stack (`move_base`) / APPLR (Xu et al., ICRA 2021)** | BSD-3-Clause / Literatura | Implementação em `planner.py`, `barn_loader.py` e `observations.py` |
+| **Planejador Global Dijkstra com Custo Inflacionado e Replanejamento a 5 Hz** | **ROS Navigation Stack (`move_base`) / APPLR (Xu et al., ICRA 2021)** | BSD-3-Clause / Literatura | Implementação em `planner.py`, `barn_loader.py` e `observations.py` |
 | **Métricas MORL (EU, MUL)** | **Alegre et al.** | Literatura (JAAMAS 2026) | `rl_nav/src/rl_nav/utils/morl_metrics.py` |
 | **Amostragem discreta do simplex e penalidade LCB nas vantagens** | Inspirado em Alegre et al. (JAAMAS 2026) | Contribuição própria | `events.py` (`corner_weights`) e `moppo.py` (`use_ugpi_lcb`); divergências na Seção O |
 
@@ -52,6 +52,8 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
      * Baseline PPO (`JackalBarnPPOEnvCfg`): recompensa vetorial escalarizada com $w_i = 1/m$, como na comparação do AMOR (Sec. 7.2).
      * A segurança pela velocidade admissível do DWA (`dwa_admissible_speed_excess`, Fox et al. 1997, Eq. 14), testada nas rodadas v7, v7b e E1, foi descartada e removida do código: com $v_{\max} = 1{,}0$ m/s o termo quase nunca disparava (ver `DIARIO_TREINOS.md`).
   7. `action_conditioned_safety_penalty` (BARN): penaliza somente o aumento do risco de folga causado pela ação comandada. A pegada retangular do Jackal é integrada ao longo do arco $(v, \omega)$ em um horizonte curto e comparada com a folga na pose atual, seguindo o princípio de velocidades admissíveis do *Dynamic Window Approach* (Fox, Burgard & Thrun, *IEEE Robotics & Automation Magazine*, 1997). Não depende da desaceleração de frenagem $a_b$ do controlador oficial da Clearpath.
+  8. **Robô preso como falha no treino (testado e revertido, 2026-11-29/30)**: uma terminação `stuck` baseada na detecção de oscilação do `move_base` (ROS navigation, `move_base/src/move_base.cpp`, ramo `noetic-devel`), com janela de 8 s e depois de 2 s (limiares próprios), foi removida do código. Com 2 s a política aprendeu a usar a parada como saída terminal barata, e o timeout no teste subiu (balanceado de 20,4% para 29,8%; ver `DIARIO_TREINOS.md`).
+     * Permanece `failure_terminated` em `collision_penalty`: aplica a mesma regra de `episode_outcome` da avaliação, contando todos os termos de falha ativos (`collision`, `impact`, `root_height`, `bad_orientation`) e não contando o passo em que o alvo também foi alcançado (contribuição própria).
 * **Implementação**: Código implementado em tensores PyTorch sob os gerentes do Isaac Lab (`RewardTermCfg`).
 
 ---
@@ -149,8 +151,15 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
   * **Velocidade:** tarefa + `forward_vel` × 9,5.
   * **Segurança:** tarefa + (`safety_penalty` + `speed_near_obstacle_penalty`) × 13,7.
   * **Suavidade:** tarefa + (`command_rate` + `command_second_difference`) × 23, os termos $\lVert\mathbf{u}_t-\mathbf{u}_{t-1}\rVert^2$ e $\lVert\mathbf{u}_t-2\mathbf{u}_{t-1}+\mathbf{u}_{t-2}\rVert^2$ de $r^{smooth}$ do AMOR (Tab. 1), com pesos relativos 1,5 e 0,45.
-  * As escalas seguem a regra do AMOR (Sec. 5) aplicada como contribuição própria: magnitude média por episódio da tarefa dividida pela do termo, de modo que no vértice de cada objetivo o termo pese o mesmo que a tarefa (ver `DIARIO_TREINOS.md`).
+  * As escalas seguem a regra do AMOR (Sec. 5) aplicada como contribuição própria: magnitude média por episódio da tarefa dividida pela do termo, de modo que no vértice de cada objetivo o termo pese o mesmo que a tarefa. Velocidade e segurança foram medidas na LLP v1 e suavidade num treino curto da E2. Remedir na E2 treinada (segurança 24,8, suavidade 432) fez a LLP congelar em ablações de 300 iterações, então as escalas foram mantidas; a decisão é própria e foi tomada nos mundos de treino, sem olhar o teste (ver `DIARIO_TREINOS.md`).
   * O fator de desconto da LLP no BARN é $\gamma = 0{,}995$ a 25 Hz ($1/(1-\gamma) = 200$ passos, 8 s).
+  * $\gamma = 0{,}999$ foi testado numa ablação de 300 iterações e descartado: o timeout nos mundos de treino passou de 64% (ver `DIARIO_TREINOS.md`).
+* **Randomização da dinâmica no treino** (`wheel_friction` e `payload_mass` em `barn_env_cfg.py`): segue a randomização da dinâmica de Peng et al. ("Sim-to-Real Transfer of Robotic Control with Dynamics Randomization", IEEE ICRA 2018, Tab. I: massa dos elos, massa e atrito do objeto). A faixa de atrito [0,5; 1,25] é a `friction_range` do `legged_gym` (Rudin et al., CoRL 2021; `legged_robot_config.py`). A faixa de carga (0 a 5 kg) é própria, dentro da carga útil do Jackal. Até 2026-12-01 a citação era Tobin et al. (IROS 2017), que randomiza só propriedades visuais e não sustenta a randomização de atrito e massa.
+* **Receita de treino comum à LLP e ao PPO** (`JackalBarnPPORunnerCfg` em `rsl_rl_ppo_cfg.py`, herdada por `JackalBarnMOPPORunnerCfg`): 3500 iterações num treino único, currículo até a iteração 1250, entropia 0,001, lr $10^{-3}$ adaptativo, $\gamma = 0{,}995$ e vantagem normalizada por mini-batch. Usar os mesmos hiperparâmetros no baseline é escolha própria, para a comparação ser justa: o AMOR (Sec. 7.2) só define que o PPO usa os pesos médios fixos $w_i = 1/m$, sem dizer se os hiperparâmetros são iguais. O número de iterações é escolha própria: uma LLP anterior de 2500 iterações ainda melhorava nas curvas de treino. São 3 seeds (1, 2 e 3).
+* **Regularização temporal CAPS ponderada pela preferência** (`algorithms/moppo/caps.py`, `caps_temporal_coef`), **testada e desligada na configuração final** (`caps_temporal_coef = 0`): num treino de 2500 iterações reduziu o jerk à metade para todo $\mathbf{w}$, mas não o timeout nem a dependência do jerk em $w_{suav}$ (ver `DIARIO_TREINOS.md`).
+  * Fonte: Mysore, S., Mabsout, B., Mancuso, R., Saenko, K., "Regularizing Action Policies for Smooth Control with Reinforcement Learning", *IEEE ICRA 2021*. Usamos a perda temporal $L_T = \lVert\pi(s_t) - \pi(s_{t+1})\rVert_2$ sobre a ação média, somada à perda do PPO com peso $\lambda_T$, como no artigo.
+  * Contribuição própria: cada par $(s_t, s_{t+1})$ é ponderado pelo $w_{suav}$ do episódio, para que a suavidade dependa da preferência; pares que cruzam o fim de episódio são descartados; o termo espacial $L_S$ não é usado; o valor $\lambda_T = 0{,}5$ (o artigo não publica os seus) foi escolhido por ablação nos mundos de treino, contra 0,1. A integração usa o gancho de perda auxiliar do PPO do RSL-RL (o mesmo da extensão de simetria).
+  * Motivo: com ruído de exploração muito maior que o limite de variação do comando, a recompensa de suavidade mede sobretudo o ruído, e a ação média não dependia de $w_{suav}$ (ver `DIARIO_TREINOS.md`).
 
 ---
 
@@ -167,10 +176,10 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
 
 ### K. Adaptação Procedural do Benchmark BARN (300 Mundos em GPU)
 * **Arquivos**:
-  * `rl_nav/src/rl_nav/tasks/nav/barn_loader.py`: Carregador de tensores, conversão geométrica dos grids $30 \times 30$ (`grid_0..299.npy`), filtragem de cilindros internos oclusos (`is_interior_surrounded`), cálculo do comprimento ótimo $A^*$ (`path_0..299.npy`), divisão de 250 mundos de treino (`0..249`) vs. 50 mundos de teste (`250..299`), cálculo de tempo penalizado do APPLR (`compute_applr_traversal_time`) e métrica oficial do ICRA BARN Challenge (`compute_barn_navigation_metric`).
+  * `rl_nav/src/rl_nav/tasks/nav/barn_loader.py`: Carregador de tensores, conversão geométrica dos grids $30 \times 30$ (`grid_0..299.npy`), filtragem de cilindros internos oclusos (`is_interior_surrounded`), cálculo do comprimento ótimo $A^*$ (`path_0..299.npy`), divisão de 250 mundos de treino e 50 de teste sorteados (`BARN_TEST_WORLDS`), cálculo de tempo penalizado do APPLR (`compute_applr_traversal_time`) e métrica oficial do ICRA BARN Challenge (`compute_barn_navigation_metric`).
   * `rl_nav/src/rl_nav/tasks/nav/mdp/events.py` (`reset_barn_world`): Evento de reset vetorizado em GPU que reposiciona o pool de até 209 cilindros estáticos por ambiente diretamente no buffer `model.shape_transform` (`ModelFlags.SHAPE_PROPERTIES`), mantendo apenas 16 graus de liberdade generalizados (`nv = 16`) no solucionador MJWarp.
   * `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py` (`JackalBarnEnvCfg`, `JackalBarnMOPPOEnvCfg`): Ambientes registrados (`RLNav-Jackal-BARN-v0` e `RLNav-Jackal-BARN-MOPPO-v0`) na escala canônica $1.0\times$ do Clearpath Jackal com amostragem restrita aos 250 mundos de treino no reset.
-  * `rl_nav/scripts/tools/eval_barn.py`: Avaliador em lote paralelizado em GPU com suporte a splits (`--split test` [padrão, mundos 250..299], `--split train` [0..249] ou `--split all` [0..299]), exportando `applr_time_s`, métrica ICRA $S_{\text{BARN}}$ e estatísticas em `barn_trials.csv` e `barn_summary.json`.
+  * `rl_nav/scripts/tools/eval_barn.py`: Avaliador em lote paralelizado em GPU com suporte a splits (`--split test` [padrão, os 50 mundos de `BARN_TEST_WORLDS`], `--split train` [os outros 250] ou `--split all` [0..299]), exportando `applr_time_s`, métrica ICRA $S_{\text{BARN}}$ e estatísticas em `barn_trials.csv` e `barn_summary.json`.
 * **Fundamentação Teórica e Fontes Oficiais**:
   1. **Dataset e Geração por Autômatos Celulares (IEEE SSRR 2020)**:
      * Referência: Perille, D., Truong, A., Xiao, X., & Stone, P., "Benchmarking Metric Ground Navigation", *IEEE International Symposium on Safety, Security, and Rescue Robotics (SSRR)*, 2020.
@@ -178,7 +187,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
      * Fidelidade Geométrica: O carregador reproduz exatamente a transformação matricial de `WorldWriter` ($R = 0.075\text{ m}$, espaçamento de célula $0.15\text{ m}$, parede de contenção de $5.0\text{ m}$), aplicando translação rígida $(\Delta x = +2.25\text{ m}, \Delta y = -6.50\text{ m})$ para centralizar a arena no referencial de cada ambiente do Isaac Lab (partida em $(0.0, -3.50\text{ m}, \psi = \pi/2)$ e alvo em $(0.0, +6.50\text{ m})$).
   2. **Protocolo e Métrica Oficial do ICRA BARN Challenge / APPLR (IEEE ICRA 2021)**:
      * Referência: Xu, Z. et al., "APPLR: Adaptive Planner Parameter Learning from Reinforcement", *IEEE ICRA 2021*, pp. 6086-6092; Repositório oficial `https://github.com/Daffan/the-barn-challenge` (`run.py`).
-     * Divisão Experimental: 250 mundos para treino (`0..249`) e 50 mundos não vistos para teste (`250..299`).
+     * Divisão Experimental: 50 mundos de teste não vistos, sorteados como no APPLR com `numpy.random.default_rng(0).permutation(300)[:50]`, e os 250 restantes para treino.
      * Tempo de Travessia Penalizado ($T_{\text{APPLR}}$):
        $$T_{\text{APPLR}} = \begin{cases} T_{\text{atual}}, & \text{se sucesso} \\ 50\text{ s} + 20\text{ s} = 70\text{ s}, & \text{se falha (colisão ou timeout)} \end{cases}$$
      * Métrica de Navegação ICRA ($S_{\text{BARN}}$):
@@ -227,7 +236,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
      * Referência: Xu, Z. et al., "APPLR", ICRA 2021; ROS Navigation Stack (`costmap_2d`, `navfn` / `global_planner`).
      * O ator não recebe o caminho global ótimo do dataset. Em vez disso, constrói incrementalmente um grid de ocupação local $14.0\text{ m} \times 5.0\text{ m}$ (resolução $0.10\text{ m}$) a partir das leituras atuais do LiDAR.
      * Os obstáculos são inflados pelo raio inscrito oficial do Jackal ($r = 0{,}265\text{ m}$, `jackal_navigation`).
-     * O campo de distâncias Dijkstra é descido em GPU (`descend`) a partir da célula do robô; o ator observa os waypoints a 5, 10 e 15 células (cerca de 0,5, 1,0 e 1,5 m), e as recompensas usam o de 1 m, como o objetivo local do APPLR. O caminho é replanejado a 5 Hz, como o `planner_frequency` do `move_base`.
+     * O campo de distâncias Dijkstra é descido em GPU (`descend`) a partir da célula do robô; o ator observa os waypoints a 5, 10 e 15 células (cerca de 0,5, 1,0 e 1,5 m), e as recompensas usam o de 1 m, como o objetivo local do APPLR. O caminho é replanejado periodicamente, como com o `planner_frequency` do `move_base`; a frequência de 5 Hz é escolha própria (a configuração da Clearpath, `jackal_navigation/params/move_base_params.yaml`, usa 20 Hz, igual à do controle).
   2. **Crítico Assimétrico com Informação Privilegiada (RSS 2018)**:
      * Referência: Pinto, L., Andrychowicz, M., Welinder, P., Zaremba, W., & Abbeel, P., "Asymmetric Actor Critic for Image-Based Robot Learning", *Robotics: Science and Systems (RSS)*, 2018.
      * Durante o treinamento, o crítico recebe as features privilegiadas derivadas da rota $A^*$ de referência do dataset (distância restante, vetor tangente da rota e desvio lateral; `privileged_reference_path_critic_features`), reduzindo a variância da função de valor através dos 250 mundos de treino.
@@ -261,6 +270,9 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
      * $c_{\text{seg}}$ reutiliza exatamente os termos `safety_penalty` e `speed_near_obstacle_penalty` do objetivo de segurança da LLP (mesmas funções, parâmetros e pesos, $-2{,}5$ e $-3{,}0$). Nenhuma regra liga w à folga: o custo só existe perto de obstáculos e o treino decide quando vale subir $w_{\text{seg}}$.
      * $\lambda = 0{,}38$ (`HLP_SAFETY_COST_SCALE`) segue a regra de escala do AMOR (Alegre et al., SIGGRAPH 2025, Sec. 5) já usada na LLP: $|$tarefa$|$ / $|$segurança$|$ por episódio, $1{,}39 / 3{,}64$, medidos em 20 iterações com $\lambda = 1$ nos mundos de treino.
      * Contribuição própria: a combinação dessa utilidade com a HLP do AMOR e a escolha dos termos. A análise e os resultados estão em `DIARIO_TREINOS.md` (seção "HLP com custo de segurança").
+  6. **Taxa de aprendizado fixa da HLP (2026-11-29)**:
+     * Referência: Schulman, J. et al., "Proximal Policy Optimization Algorithms", arXiv:1707.06347, 2017, Tab. 3 (Adam com passo $3 \times 10^{-4}$ nos experimentos de controle contínuo).
+     * Motivo: com `schedule="adaptive"` e `desired_kl = 0,01`, o lr da HLP `hlp_e2_seg` caiu de $5 \times 10^{-4}$ para cerca de $3 \times 10^{-5}$, o desvio-padrão da ação subiu e o sucesso de treino caiu de 52% para 49% em 300 iterações (`DIARIO_TREINOS.md`).
 
 ---
 

@@ -210,27 +210,27 @@ Tarefas disponíveis:
 * `RLNav-Jackal-BARN-MOPPO-v0`: Navegação multiobjetivo com MOPPO (LLP) nos 300 mundos do BARN.
 * `RLNav-Jackal-BARN-HLP-v0`: Navegação hierárquica (HLP AMOR-Nav) com modulação dinâmica de preferências de Pareto $\mathbf{w}_t \in \Delta^2$ sobre a LLP congelada.
 
-Os comandos abaixo reproduzem a política atual (LLP E2 + HLP com custo de segurança, seed 1; ver a Seção 7). Rode com `PYTHONPATH` vazio (`unset PYTHONPATH`) para não misturar pacotes de uma instalação ROS do sistema.
+Os comandos abaixo reproduzem a rodada final (ver a Seção 7), uma por seed (1, 2 e 3). Rode com `PYTHONPATH` vazio (`unset PYTHONPATH`) para não misturar pacotes de uma instalação ROS do sistema.
 
 ### 2. Treinamento da Política de Baixo Nível (LLP MOPPO)
-Treinamento multiobjetivo da LLP nos 250 mundos de treino do BARN, com $\mathbf{w} \sim \mathrm{Dirichlet}(1,1,1)$ sorteado a cada episódio. A LLP atual foi treinada em duas etapas: 800 iterações com currículo de dificuldade e mais 1700 retomadas do checkpoint, sem currículo:
+Treinamento multiobjetivo da LLP nos 250 mundos de treino do BARN, com $\mathbf{w} \sim \mathrm{Dirichlet}(1,1,1)$ sorteado a cada episódio. Um treino único de 3500 iterações; o currículo de dificuldade libera todos os mundos até a iteração 1250:
 ```bash
-uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128 --max_iterations 800 --seed 1 agent.run_name=abl_e2_s1
-uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128 --max_iterations 1700 --seed 1 \
-  --checkpoint $(realpath logs/rsl_rl/jackal_barn_moppo/<data>_abl_e2_s1/model_799.pt) agent.run_name=abl_e2_cont_s1 \
-  env.events.reset_barn_obstacles.params.curriculum_steps=0
+uv run isaaclab train --task RLNav-Jackal-BARN-MOPPO-v0 --num_envs 128 --max_iterations 3500 --seed 1 agent.run_name=fin_s1
 ```
-Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_moppo/<data>_abl_e2_cont_s1/`; o checkpoint usado é o último (`model_2498.pt`).
+Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_moppo/<data>_fin_s1/`; o checkpoint usado é o último (`model_3499.pt`).
 
 ### 3. Treinamento da Política de Alto Nível (HLP AMOR-Nav)
-Treinamento da HLP sobre a LLP congelada (o caminho da LLP é obrigatório):
+Treinamento da HLP sobre a LLP congelada da mesma seed (o caminho da LLP é obrigatório):
 ```bash
-uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 300 --seed 1 \
-  env.llp_checkpoint_path=$(realpath logs/rsl_rl/jackal_barn_moppo/<data>_abl_e2_cont_s1/model_2498.pt) agent.run_name=hlp_e2_seg
+uv run isaaclab train --task RLNav-Jackal-BARN-HLP-v0 --num_envs 64 --max_iterations 600 --seed 1 \
+  env.llp_checkpoint_path=$(realpath logs/rsl_rl/jackal_barn_moppo/<data>_fin_s1/model_3499.pt) agent.run_name=fin_s1
 ```
-Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_hlp/<data>_hlp_e2_seg/`; o checkpoint usado é `model_299.pt`.
+Modelos e logs são salvos em `logs/rsl_rl/jackal_barn_hlp/<data>_fin_s1/`; o checkpoint usado é `model_599.pt`.
 
-O baseline PPO mono-objetivo (`--task RLNav-Jackal-BARN-v0`) usa a recompensa vetorial do MOPPO escalarizada com pesos fixos $w_i = 1/3$ (`JackalBarnPPOEnvCfg`, como no AMOR, Sec. 7.2). O PPO da tabela de resultados foi treinado antes dessa mudança, com a recompensa da v6.
+O baseline PPO mono-objetivo usa a recompensa vetorial do MOPPO escalarizada com pesos fixos $w_i = 1/3$ (`JackalBarnPPOEnvCfg`, como no AMOR, Sec. 7.2) e os mesmos hiperparâmetros e orçamento da LLP (`JackalBarnPPORunnerCfg`):
+```bash
+uv run isaaclab train --task RLNav-Jackal-BARN-v0 --num_envs 128 --max_iterations 3500 --seed 1 agent.run_name=fin_s1
+```
 
 ### 4. Visualização 3D e Diagnóstico via ROS 2 Bag no BARN
 Execução interativa com interface gráfica (Kit GUI) e gravação de telemetria multi-episódio em ROS 2 bag:
@@ -246,22 +246,30 @@ uv run python scripts/tools/play_barn.py --world 200 --record-bag bags/barn_worl
 ```
 
 ### 5. Avaliação no Benchmark BARN (50 Mundos de Teste)
-Protocolo usado em todos os resultados: 50 mundos de teste, 40 execuções por mundo, política determinística e último checkpoint.
+Protocolo usado em todos os resultados: 50 mundos de teste, política determinística, último checkpoint e seed de avaliação 1; 40 execuções por mundo (10 nos vértices do simplex).
 ```bash
 # AMOR-Nav (LLP + HLP), com log por passo de w_t, velocidades e folga:
 uv run python scripts/tools/eval_barn.py --split test --num_envs 100 --seed 1 --runs_per_world 40 \
-  --task RLNav-Jackal-BARN-HLP-v0 --checkpoint <dir_hlp>/model_299.pt --llp_checkpoint <dir_llp>/model_2498.pt \
-  --step_log --output_dir logs/barn_eval/hlp_e2_seg/hlp
+  --task RLNav-Jackal-BARN-HLP-v0 --checkpoint <dir_hlp>/model_599.pt --llp_checkpoint <dir_llp>/model_3499.pt \
+  --step_log --output_dir logs/barn_eval/final_s1/hlp
 
-# LLP com w fixo (aqui o balanceado):
+# LLP com w fixo (aqui o balanceado; os vertices usam --runs_per_world 10 e --preference 1 0 0, 0 1 0 ou 0 0 1):
 uv run python scripts/tools/eval_barn.py --split test --num_envs 100 --seed 1 --runs_per_world 40 \
-  --task RLNav-Jackal-BARN-MOPPO-v0 --checkpoint <dir_llp>/model_2498.pt --preference 0.3333 0.3333 0.3334 \
-  --output_dir logs/barn_eval/hlp_e2/moppo_balanceado
+  --checkpoint <dir_llp>/model_3499.pt --preference 0.3333 0.3333 0.3334 --output_dir logs/barn_eval/final_s1/llp_balanceado_40
+
+# PPO:
+uv run python scripts/tools/eval_barn.py --split test --num_envs 100 --seed 1 --runs_per_world 40 \
+  --task RLNav-Jackal-BARN-v0 --checkpoint <dir_ppo>/model_3499.pt --output_dir logs/barn_eval/final_s1/ppo
 
 # Tabela agregada (média e desvio entre seeds, por tercil de dificuldade):
-uv run python scripts/tools/aggregate_barn_results.py "logs/barn_eval/hlp_e2*/*" --output logs/barn_eval/e2_resultados
+uv run python scripts/tools/aggregate_barn_results.py \
+  logs/barn_eval/final_s{1,2,3}/{ppo,llp_balanceado_40,hlp,llp_velocidade,llp_seguranca,llp_suavidade} \
+  --output logs/barn_results_final
+
+# Fronteira de Pareto colisao x timeout (grade de passo 1/3 no simplex, logs/pipeline_logs/run_pareto.sh):
+uv run python scripts/tools/plot_pareto_barn.py --output media/pareto_barn.pdf
 ```
-Os scripts usados nas rodadas ficam em `logs/pipeline_logs/`, que não é versionado; seus passos são os comandos acima.
+Os scripts usados nas rodadas ficam em `logs/pipeline_logs/` (`run_final_seed.sh <seed>`), que não é versionado; seus passos são os comandos acima.
 
 ### 6. Monitoramento com TensorBoard
 ```bash
@@ -291,41 +299,39 @@ A política opera por padrão sob **Aprendizado por Reforço Puro**, sem acesso 
 3. **Ablação Híbrida Opcional (`--enable_dwa` — Fox et al. 1997, Xu et al. 2021)**:
    * Para comparação experimental entre RL puro e arquiteturas híbridas com envelope de segurança determinístico, o script de avaliação disponibiliza a flag opcional `--enable_dwa` (desativada por padrão), que habilita o filtro cinemático DWA bidirecional e a recuperação de estagnação.
 
-#### Política atual: LLP E2 + HLP com custo de segurança, seed 1
+#### Rodada final: 3 seeds, mesma receita para LLP e PPO
 
-**Código.** Branch `refactor/consistencia-resultados`. A LLP é a v6 com a suavidade do AMOR (diferenças de 1ª e 2ª ordem do comando aplicado) e o histórico do comando na observação (ablação E2). A HLP soma à recompensa da tarefa o custo de segurança da LLP. Os comandos de treino e avaliação estão nas subseções 2, 3 e 5 desta seção; a análise de cada decisão está em `docs/DIARIO_TREINOS.md`.
+**Código.** Branch `refactor/consistencia-resultados`. A LLP é a v6 com a suavidade do AMOR (diferenças de 1ª e 2ª ordem do comando aplicado) e o histórico do comando na observação (ablação E2). A HLP soma à recompensa da tarefa o custo de segurança da LLP. A perda CAPS (`algorithms/moppo/caps.py`) foi testada e ficou desligada (`caps_temporal_coef = 0`). Os comandos estão nas subseções 2, 3 e 5 desta seção; a análise de cada decisão está em `docs/DIARIO_TREINOS.md`.
 
 | Componente | Configuração |
 | :--- | :--- |
-| LLP (MOPPO) | 800 iterações com currículo + 1700 sem currículo, × 64 passos × 128 ambientes; $\gamma = 0{,}995$; entropia 0,001; MLP [256, 256, 128]; $\mathbf{w} \sim \mathrm{Dirichlet}(1,1,1)$ por episódio; `agents/moppo_cfg.py`, `barn_env_cfg.py` |
-| HLP | 300 iterações × 32 macro-passos × 64 ambientes; $\gamma = 0{,}99$; MLP [256, 128]; `init_std` 0,6; macro-passo de 5 micro-passos; custo de segurança com escala 0,38 (`HLP_SAFETY_COST_SCALE`); `agents/hlp_ppo_cfg.py`, `barn_hlp_env_cfg.py` |
-| PPO (baseline) | Mesmo ambiente, rede e orçamento de 2500 iterações; o da tabela usa a recompensa escalar da v6 |
+| LLP (MOPPO) | 3500 iterações × 64 passos × 128 ambientes (28,7 M passos), currículo até a iteração 1250; $\gamma = 0{,}995$; entropia 0,001; lr $10^{-3}$ adaptativo; MLP [256, 256, 128]; $\mathbf{w} \sim \mathrm{Dirichlet}(1,1,1)$ por episódio; `agents/moppo_cfg.py`, `barn_env_cfg.py` |
+| PPO (baseline) | Mesmo ambiente, rede, currículo, orçamento e hiperparâmetros da LLP (`JackalBarnPPORunnerCfg.algorithm`); só a parte multiobjetivo difere |
+| HLP | 600 iterações × 32 macro-passos × 64 ambientes; $\gamma = 0{,}99$; lr $3 \times 10^{-4}$ fixo; MLP [256, 128]; `init_std` 0,6; macro-passo de 5 micro-passos; custo de segurança com escala 0,38 (`HLP_SAFETY_COST_SCALE`); `agents/hlp_ppo_cfg.py`, `barn_hlp_env_cfg.py` |
+| Seeds | 1, 2 e 3 (treino); seed de avaliação 1 |
 | Mundos | 250 de treino e 50 de teste sorteados com `numpy.random.default_rng(0)` (`BARN_TEST_WORLDS` em `barn_loader.py`), como no APPLR |
 | Física | Newton/MJWarp, $dt = 0{,}01\text{ s}$, controle a 25 Hz, atrito das rodas e carga randomizados no treino |
 
-Os checkpoints ficam em `logs/` e não são versionados. Os da política anterior (v6) estão na release [`v6-s1-hlp-sem-ema`](https://github.com/htrein/rl_nav_AMOR/releases/tag/v6-s1-hlp-sem-ema).
+Os checkpoints ficam em `logs/` e não são versionados. Os 9 da rodada final (LLP, HLP e PPO × 3 seeds) estão na release [`final-3seeds`](https://github.com/htrein/rl_nav_AMOR/releases/tag/final-3seeds); os da política anterior (v6), na release [`v6-s1-hlp-sem-ema`](https://github.com/htrein/rl_nav_AMOR/releases/tag/v6-s1-hlp-sem-ema).
 
-#### Resultados no BARN (50 mundos de teste, seed 1)
+#### Resultados no BARN (50 mundos de teste, média ± desvio entre 3 seeds)
 
-| Política | Execuções | Sucesso | Colisão | Timeout | T_APPLR (s) | Jerk angular |
+| Política | Execuções por seed | Sucesso | Colisão | Timeout | T_APPLR (s) | Jerk angular |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **AMOR-Nav (LLP E2 + HLP com custo de segurança)** | 2000 | 49,5% | 20,4% | 30,1% | 41,1 | 40,9 |
-| AMOR-Nav sem custo de segurança | 2000 | 55,6% | 19,4% | 25,0% | 37,6 | 42,4 |
-| LLP E2, $\mathbf{w}$ balanceado | 2000 | 57,3% | 22,3% | 20,4% | 36,7 | 43,2 |
-| LLP E2, vértice velocidade | 500 | 57,6% | 29,0% | 13,4% | — | 44,4 |
-| LLP E2, vértice segurança | 500 | 46,0% | 13,6% | 40,4% | — | 39,5 |
-| LLP E2, vértice suavidade | 500 | 57,2% | 24,8% | 18,0% | — | 44,5 |
-| PPO mono-objetivo (recompensa da v6) | 2000 | 10,4% | 49,4% | 40,3% | 64,1 | 14,0 |
+| PPO mono-objetivo | 2000 | 52,6 ± 3,9% | 23,1 ± 1,6% | 24,4 ± 4,6% | 39,5 ± 2,5 | 30,4 ± 6,4 |
+| LLP, $\mathbf{w}$ balanceado | 2000 | 53,1 ± 4,0% | 26,3 ± 7,0% | 20,7 ± 3,1% | 39,2 ± 2,1 | 34,7 ± 4,7 |
+| **AMOR-Nav (LLP + HLP)** | 2000 | 51,2 ± 2,9% | 21,2 ± 7,3% | 27,6 ± 6,9% | 40,4 ± 2,0 | 33,7 ± 4,7 |
+| LLP, vértice velocidade | 500 | 53,1 ± 6,9% | 34,7 ± 9,2% | 12,2 ± 2,4% | 39,0 ± 3,9 | 36,7 ± 4,0 |
+| LLP, vértice segurança | 500 | 46,8 ± 8,0% | 19,5 ± 4,5% | 33,7 ± 11,5% | 43,0 ± 5,0 | 32,3 ± 5,3 |
+| LLP, vértice suavidade | 500 | 55,6 ± 2,6% | 26,2 ± 8,9% | 18,2 ± 6,8% | 37,7 ± 1,2 | 35,6 ± 3,7 |
 
-Jerk angular: RMS da segunda diferença do comando $\omega$. O do PPO vem de uma reavaliação com o jerk do comando (`logs/barn_eval/ppo_v6_jerk_comando`, mesmo checkpoint e protocolo; sucesso 10,8%). Avaliações em `logs/barn_eval/hlp_e2_seg/hlp`, `hlp_e2/{hlp,moppo_balanceado}`, `e2_wfixo_steplog/*`, `v6_seed1/principal/ppo` e `ppo_v6_jerk_comando`.
+Jerk angular: RMS da segunda diferença do comando $\omega$ (rad/s³). Tabelas em `logs/barn_results_final{.csv,.md,_por_seed.csv}`; avaliações em `logs/barn_eval/final_s{1,2,3}/`. Testes de Wilcoxon pareados por mundo sobre a média das 3 seeds.
 
 **Leitura dos resultados.**
-- **A LLP obedece a $\mathbf{w}$:** do vértice de velocidade ao de segurança, a colisão cai de 29,0% para 13,6% e a velocidade perto de obstáculos (folga < 0,3 m, nos sucessos) de 0,73 para 0,61 m/s. O vértice de suavidade quase não muda o comportamento.
-- **A HLP escolhe $\mathbf{w}$ conforme o contexto quando a recompensa dela contém segurança:** nos sucessos, o peso de segurança é 0,44 nos trechos estreitos (folga < 0,3 m) e 0,27 no aberto (> 1,0 m), e o de velocidade 0,27 e 0,64. Sem o custo de segurança, o padrão se inverte (0,12 e 0,40), como prevê o AMOR, Sec. 6.
-- **Custo:** a HLP com custo de segurança perde 7,8 pp de sucesso para o $\mathbf{w}$ balanceado, quase todos em timeout. Nos timeouts o robô para com espaço para girar no lugar: o objetivo de segurança da LLP age como freio.
-- **Teto da HLP:** escolher o melhor vértice para cada mundo (validado em execuções separadas) ganha só 1,5 pp sobre o melhor $\mathbf{w}$ fixo.
-
-Os resultados têm uma única seed. Resultados de rodadas anteriores a v6 foram removidos: não havia arquivo de avaliação correspondente e as configurações divergiam do código.
+- **PPO e MOPPO empatam** com a mesma receita ($p = 0{,}81$ no sucesso). A vantagem grande do MOPPO mostrada antes (PPO com 10,4%) vinha de um PPO treinado com outra recompensa e outro orçamento.
+- **A LLP obedece a $\mathbf{w}$ no eixo velocidade-segurança:** do vértice de velocidade ao de segurança, a colisão cai 44% ($p < 0{,}001$) e o timeout sobe de 12% para 34% ($p < 0{,}001$), na mesma ordem nas 3 seeds.
+- **O vértice de suavidade não suaviza:** jerk angular 2,8% menor que o do vértice de velocidade ($p = 0{,}19$), abaixo do critério fixado antes (10% com $p < 0{,}05$).
+- **A HLP** reduz a colisão em relação ao $\mathbf{w}$ balanceado (−19%, $p = 0{,}03$) e aumenta o timeout (+33%, $p < 0{,}001$), sem mudar o sucesso. A correlação entre $w_{\text{seg}}$ e a folga, nos sucessos, é −0,42 na seed 1 e +0,38 e +0,20 nas seeds 2 e 3: a adaptação "mais segurança no estreito" não se repete entre seeds.
 
 **Referência da literatura.** A Tabela I de Xu et al. (APPLR, ICRA 2021, Sec. IV-B) reporta só o tempo médio de travessia, com limite de 50 s, falhas contadas como 50 s + 20 s e 40 tentativas por mundo: nos 50 mundos de teste, APPLR obteve **23,69 s** e o DWA com parâmetros padrão **26,70 s**. O paper não reporta taxa de sucesso. A comparação não é direta, porque o APPLR usa Gazebo e outro sorteio dos 50 mundos de teste. A métrica S_BARN segue a regra da 3ª edição do BARN Challenge (Xiao et al., IEEE RAM 2024; `run.py` oficial): clip em [2 T_opt, 8 T_opt], máximo 0,5. O critério de sucesso também difere: o `run.py` oficial do BARN conta chegada a 1 m do alvo em até 100 s; aqui são 0,35 m (escolha própria) em até 50 s (APPLR).
 

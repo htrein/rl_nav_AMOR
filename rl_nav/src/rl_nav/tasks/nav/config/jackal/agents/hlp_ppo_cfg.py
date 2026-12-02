@@ -41,8 +41,10 @@ class JackalBarnHLPPPORunnerCfg(JackalBarnPPORunnerCfg):
         entropy_coef=0.002,
         num_learning_epochs=5,
         num_mini_batches=4,
-        learning_rate=5.0e-4,
-        schedule="adaptive",
+        # lr fixo do PPO em controle continuo (Schulman et al., 2017, Tab. 3). Com o esquema adaptativo e
+        # desired_kl = 0,01, o lr da HLP caia para ~3e-5 e a politica parava de aprender (DIARIO_TREINOS).
+        learning_rate=3.0e-4,
+        schedule="fixed",
         gamma=0.99,
         lam=0.95,
         desired_kl=0.01,

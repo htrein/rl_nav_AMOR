@@ -178,8 +178,8 @@ def online_local_goal_in_robot_frame(
     (zerado em ``reset_barn_world``) e acumula apenas impactos observados; nenhuma posicao
     ground-truth de obstaculo e usada.
 
-    Como no move_base (parametro ``planner_frequency``), o caminho global e recalculado com
-    frequencia menor que a do controle: a cada ``replan_period_steps`` chamadas (5 Hz a 25 Hz).
+    Como no move_base (parametro ``planner_frequency``), o caminho global e recalculado periodicamente:
+    a cada ``replan_period_steps`` chamadas (5 Hz a 25 Hz, escolha propria; a configuracao da Clearpath usa 20 Hz).
     O objetivo local e extraido a cada passo do campo mais recente.
     """
     from rl_nav.tasks.nav.planner import cell_to_xy, descend, distance_field, inflate, mark_hits, xy_to_cell

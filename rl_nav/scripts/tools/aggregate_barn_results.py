@@ -16,6 +16,7 @@ from rl_nav.utils.barn_analysis import (
     preference_by_clearance,
     safety_clearance_correlation,
     success_by_difficulty,
+    successful_steps,
 )
 
 SUMMARY_METRICS = {
@@ -49,7 +50,7 @@ def load_run(run_dir: str) -> dict:
 
     steps_csv = os.path.join(run_dir, "barn_steps.csv")
     if os.path.exists(steps_csv):
-        steps = pd.read_csv(steps_csv)
+        steps = successful_steps(pd.read_csv(steps_csv), trials)
         if "w1" in steps:
             row["rho_w1_folga"], row["p_w1_folga"] = safety_clearance_correlation(steps)
             for zone, weights in preference_by_clearance(steps).iterrows():
