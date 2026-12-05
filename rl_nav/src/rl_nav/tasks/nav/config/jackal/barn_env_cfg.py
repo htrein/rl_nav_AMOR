@@ -5,8 +5,6 @@ from __future__ import annotations
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
 # Adaptacao procedural do benchmark BARN (300 mundos gerados por automatos
 # celulares) para validacao e treinamento paralelizado em GPU no Isaac Lab.
 #
@@ -15,7 +13,6 @@ from __future__ import annotations
 #   Navigation", IEEE SSRR 2020.
 # - Xu, Z. et al., "APPLR: Adaptive Planner Parameter Learning from
 #   Reinforcement", IEEE ICRA 2021.
-# ==============================================================================
 
 import math
 

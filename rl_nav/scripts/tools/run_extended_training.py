@@ -112,9 +112,7 @@ def main():
 
     resolved_llp_model = args.llp_checkpoint
 
-    # --------------------------------------------------------------------------
-    # ESTAGIO 1: Treinamento Estendido da LLP (MOPPO)
-    # --------------------------------------------------------------------------
+    # Estagio 1: Treinamento Estendido da LLP (MOPPO)
     if not args.skip_llp:
         print("\n" + "=" * 80)
         print(f"[ESTAGIO 1/3] Treinamento Estendido da LLP MOPPO ({args.llp_iterations} iterações)")
@@ -161,9 +159,7 @@ def main():
     else:
         print("[INFO] Estagio 1 (LLP) pulado por parametro CLI.")
 
-    # --------------------------------------------------------------------------
-    # ESTAGIO 2: Treinamento Estendido da HLP (AMOR)
-    # --------------------------------------------------------------------------
+    # Estagio 2: Treinamento Estendido da HLP (AMOR)
     if not resolved_llp_model or resolved_llp_model.lower() == "none":
         sys.exit("[ERRO] A HLP precisa de uma LLP: rode o estagio 1 ou passe --llp-checkpoint com --skip-llp.")
     resolved_llp_model = os.path.abspath(os.path.join(rl_nav_root, resolved_llp_model))
@@ -216,9 +212,7 @@ def main():
     else:
         print("[INFO] Estagio 2 (HLP) pulado por parametro CLI.")
 
-    # --------------------------------------------------------------------------
-    # ESTAGIO 3: Avaliacao nos 50 mundos de teste sorteados do BARN
-    # --------------------------------------------------------------------------
+    # Estagio 3: Avaliacao nos 50 mundos de teste sorteados do BARN
     if not args.skip_eval:
         print("\n" + "=" * 80)
         print("[ESTAGIO 3/3] Avaliacao nos 50 mundos de teste sorteados do BARN")

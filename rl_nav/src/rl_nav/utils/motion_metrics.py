@@ -6,8 +6,7 @@ from __future__ import annotations
 # - Flash, T. & Hogan, N., "The coordination of arm movements: an experimentally
 #   confirmed mathematical model", J. Neuroscience, 1985 (jerk como medida de suavidade;
 #   aqui reportado como valor RMS do jerk ao longo do episodio).
-# - Proposta AMOR-Nav (docs/PLANO_DE_PESQUISA.md, Sec. 7.2): indice de jerk e taxa de
-#   infracoes de seguranca (tempo com folga abaixo de um limiar).
+# - Taxa de infracoes de seguranca (tempo com folga abaixo de um limiar): metrica propria.
 
 import torch
 

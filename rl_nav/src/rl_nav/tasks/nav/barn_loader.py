@@ -5,8 +5,6 @@ from __future__ import annotations
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
 # Carregador procedural e conversor geometrico do dataset BARN (Benchmark for
 # Autonomous Robot Navigation) da University of Texas at Austin.
 #
@@ -18,7 +16,6 @@ from __future__ import annotations
 #   (arquivos gen_world_ca.py e world_writer.py).
 # - Repositório oficial de competicao: https://github.com/Daffan/the-barn-challenge
 #   (arquivo run.py).
-# ==============================================================================
 
 import math
 import os

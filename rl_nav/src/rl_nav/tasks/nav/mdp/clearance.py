@@ -5,8 +5,6 @@ from __future__ import annotations
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
 # Folga minima (clearance) analitica entre o retangulo do chassi do Clearpath
 # Jackal (508 mm x 430 mm) e os impactos do sensor LiDAR calculada via Signed
 # Distance Function (SDF) 2D.
@@ -17,7 +15,6 @@ from __future__ import annotations
 #   (meia-largura = 0.215 m).
 # - Quilez, I., "2D distance functions", signed distance to a box:
 #   d = length(max(abs(p) - b, 0.0)) + min(max(abs(p).x - b.x, abs(p).y - b.y), 0.0).
-# ==============================================================================
 
 import torch
 from typing import TYPE_CHECKING

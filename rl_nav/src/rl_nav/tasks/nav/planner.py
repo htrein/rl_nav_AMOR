@@ -5,8 +5,6 @@ from __future__ import annotations
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
 # Planejador global online em grade, vetorizado em GPU, equivalente ao par
 # costmap_2d + planejador global do move_base usado pelo APPLR no BARN: o mapa
 # comeca vazio, e preenchido apenas com o que o LiDAR observa, os obstaculos
@@ -21,7 +19,6 @@ from __future__ import annotations
 #   http://wiki.ros.org/costmap_2d/hydro/inflation
 # - Dijkstra, E. W., "A note on two problems in connexion with graphs",
 #   Numerische Mathematik, 1959 (campo de distancia por propagacao de frente).
-# ==============================================================================
 
 import math
 

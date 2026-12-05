@@ -4,8 +4,6 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
 # Avaliador em lote paralelizado em GPU para os 300 mundos do benchmark BARN
 # (Benchmark for Autonomous Robot Navigation - UT Austin) no NVIDIA Isaac Lab.
 #
@@ -15,7 +13,6 @@
 # - Xu, Z. et al., "APPLR: Adaptive Planner Parameter Learning from
 #   Reinforcement", IEEE ICRA 2021.
 # - Protocolo de avaliacao oficial: https://github.com/Daffan/the-barn-challenge
-# ==============================================================================
 
 import argparse
 import csv

@@ -128,9 +128,7 @@ def main():
         bottom=0.09
     )
 
-    # ----------------------------------------------------
-    # PAINEL 1 (ESQUERDA): Trajetória Global A* e Arena 2D
-    # ----------------------------------------------------
+    # Painel 1, esquerda: Trajetória Global A* e Arena 2D
     ax_map = fig.add_subplot(gs[:, 0])
     ax_map.set_facecolor("#F8FAFC")
     ax_map.set_title("1. Planejamento Global A* e Trajetoria 2D", fontsize=11.0, fontweight="bold", color="#0F172A", pad=8)
@@ -171,9 +169,7 @@ def main():
 
     ax_map.legend(loc="lower left", fontsize=7.8, facecolor="#FFFFFF", edgecolor="#CBD5E1", labelcolor="#0F172A", framealpha=0.94)
 
-    # ----------------------------------------------------
-    # PAINEL 2 (CENTRO): Simulação 3D no Isaac Lab
-    # ----------------------------------------------------
+    # Painel 2, centro: Simulação 3D no Isaac Lab
     ax_sim = fig.add_subplot(gs[:, 1])
     ax_sim.set_facecolor("#FFFFFF")
     ax_sim.axis("off")
@@ -188,9 +184,7 @@ def main():
         bbox=dict(boxstyle="round,pad=0.35", facecolor="#FFFFFF", alpha=0.92, edgecolor="#94A3B8", linewidth=1.2)
     )
 
-    # ----------------------------------------------------
-    # PAINEL 3 (DIREITA): Telemetria e Decisões da HLP
-    # ----------------------------------------------------
+    # Painel 3, direita: Telemetria e Decisões da HLP
     # Cores de alto contraste para as 3 linhas da HLP sobre fundo branco:
     # w_vel: Azul Royal Forte (#0052CC)
     # w_seg: Vermelho Carmesim Vivo (#D90429)

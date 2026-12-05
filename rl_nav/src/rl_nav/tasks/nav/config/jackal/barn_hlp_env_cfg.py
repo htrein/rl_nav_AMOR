@@ -5,13 +5,10 @@ from __future__ import annotations
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# ==============================================================================
-# ATRIBUICAO E ORIGEM:
 # Configuracao do Ambiente Hierarquico (HLP) no benchmark BARN.
 # Referencias Oficiais:
 # - Xu et al., "APPLR", IEEE ICRA 2021.
 # - Alegre et al., "AMOR", ACM TOG / SIGGRAPH 2025.
-# ==============================================================================
 
 from isaaclab.utils import configclass
 

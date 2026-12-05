@@ -8,10 +8,6 @@ Repositório de pesquisa em Aprendizado por Reforço (RL) para navegação robó
   <em>Navegação autônoma em tempo real no Isaac Lab (Kit GUI / RTX) com o Clearpath Jackal no BARN Mundo 200.</em>
 </p>
 
-* **Pesquisa Teórica**: Proposta conceitual sobre navegação adaptativa multiobjetivo em [Plano de Pesquisa](docs/PLANO_DE_PESQUISA.md).
-* **Guia Técnico**: Procedimentos de simulação, pipeline USD e resolução de problemas em [Tutorial Técnico Isaac Lab](docs/TUTORIAL_ISAACLAB.md).
-* **Atribuição e Origem**: Rastreabilidade entre literatura (ETH Zurich, Clearpath) e desenvolvimento próprio em [Atribuição e Origem](docs/ATRIBUICAO_E_ORIGEM.md).
-
 ---
 
 ## 1. Visão Geral da Arquitetura
@@ -23,7 +19,7 @@ O projeto integra:
 4. **Clearpath Jackal**: Plataforma móvel terrestre skid-steer com quatro rodas tracionadas no benchmark BARN.
 
 ### Papel na Stack Robótica Real (ROS 2 / Nav2)
-A política neural MOPPO substitui o **Controlador de Trajetória / Planejador Local (*Local Planner*)** (equivalente ao `controller_server` no ROS 2 Nav2, substituindo nós como DWB, TEB ou MPPI). Ela recebe waypoints locais do planejador, processa o sensor LiDAR diretamente e emite comandos de velocidade contínuos a $25\text{ Hz}$, modulando agressividade, segurança ou conforto mecânico dinamicamente via o vetor de Pareto $\mathbf{w} \in \Delta^2$. Para a análise completa de arquitetura, consulte o [Tutorial Técnico](docs/TUTORIAL_ISAACLAB.md#81-posicionamento-da-política-na-stack-de-navegação-real-ros-2--nav2).
+A política neural MOPPO substitui o **Controlador de Trajetória / Planejador Local (*Local Planner*)** (equivalente ao `controller_server` no ROS 2 Nav2, substituindo nós como DWB, TEB ou MPPI). Ela recebe waypoints locais do planejador, processa o sensor LiDAR diretamente e emite comandos de velocidade contínuos a $25\text{ Hz}$, modulando agressividade, segurança ou conforto mecânico dinamicamente via o vetor de Pareto $\mathbf{w} \in \Delta^2$.
 
 ### Diagrama de Arquitetura e Dinâmica Operacional por Módulo
 
@@ -137,13 +133,9 @@ flowchart TB
 
 ```text
 rl/
-├── docs/                       # Documentação técnica, proposta teórica e mídias
-│   ├── media/                  # Demonstrações visuais (GIFs, diagramas)
-│   ├── PLANO_DE_PESQUISA.md    # Proposta teórica de navegação contextual
-│   ├── TUTORIAL_ISAACLAB.md    # Manual do Isaac Lab e troubleshooting
-│   └── ATRIBUICAO_E_ORIGEM.md  # Matriz de proveniência de código e citações
+├── docs/                       # Mídias
+│   └── media/                  # Demonstrações visuais (GIFs, diagramas)
 ├── README.md                   # Guia principal de inicialização
-├── CONTRIBUTING.md             # Padrões de commit e contribuição
 ├── LICENSE                     # Licença BSD-3-Clause
 ├── .gitignore                  # Regras de exclusão de artefatos locais
 ├── setup.sh                    # Script de instalação e configuração do ambiente
@@ -210,7 +202,7 @@ Tarefas disponíveis:
 * `RLNav-Jackal-BARN-MOPPO-v0`: Navegação multiobjetivo com MOPPO (LLP) nos 300 mundos do BARN.
 * `RLNav-Jackal-BARN-HLP-v0`: Navegação hierárquica (HLP AMOR-Nav) com modulação dinâmica de preferências de Pareto $\mathbf{w}_t \in \Delta^2$ sobre a LLP congelada.
 
-Os comandos abaixo reproduzem a rodada final (ver a Seção 7), uma por seed (1, 2 e 3). O passo a passo completo, com o script usado, os tempos de cada etapa e o checklist para alterar e retreinar, está em [`docs/PIPELINE_TREINO.md`](docs/PIPELINE_TREINO.md). Rode com `PYTHONPATH` vazio (`unset PYTHONPATH`) para não misturar pacotes de uma instalação ROS do sistema.
+Os comandos abaixo reproduzem a rodada final (ver a Seção 7), uma por seed (1, 2 e 3). Rode com `PYTHONPATH` vazio (`unset PYTHONPATH`) para não misturar pacotes de uma instalação ROS do sistema.
 
 ### 2. Treinamento da Política de Baixo Nível (LLP MOPPO)
 Treinamento multiobjetivo da LLP nos 250 mundos de treino do BARN, com $\mathbf{w} \sim \mathrm{Dirichlet}(1,1,1)$ sorteado a cada episódio. Um treino único de 3500 iterações; o currículo de dificuldade libera todos os mundos até a iteração 1250:
@@ -291,7 +283,7 @@ O **BARN (Benchmark for Autonomous Robot Navigation)** (Perille et al., IEEE SSR
 A política opera por padrão sob **Aprendizado por Reforço Puro**, sem acesso a coordenadas privilegiadas do mapa no ator e sem filtros pós-rede ativos por padrão:
 
 1. **Aprendizado por Reforço Hierárquico (HRL — AMOR + APPLR)**:
-   * **Política de Alto Nível (HLP — AMOR, Alegre et al., SIGGRAPH 2025)**: Executada a cada macro-passo ($0.20\text{ s}$, $5\text{ Hz}$), a rede neural da HLP processa o estado sensorial e emite o vetor de preferências $w_t = [w_{\text{vel}}, w_{\text{seg}}, w_{\text{suav}}] \in \Delta^2$ via $\text{softmax}(z_t / \tau)$, aplicado diretamente (`ema_alpha = 1.0`). A média móvel exponencial com $\alpha = 0{,}40$ usada até a HLP v6 não tinha fonte e foi removida (`docs/DIARIO_TREINOS.md`). A recompensa é a métrica do BARN no sucesso, $-2$ em colisão e em timeout, shaping por potencial e o custo de segurança da LLP com escala $0{,}38$.
+   * **Política de Alto Nível (HLP — AMOR, Alegre et al., SIGGRAPH 2025)**: Executada a cada macro-passo ($0.20\text{ s}$, $5\text{ Hz}$), a rede neural da HLP processa o estado sensorial e emite o vetor de preferências $w_t = [w_{\text{vel}}, w_{\text{seg}}, w_{\text{suav}}] \in \Delta^2$ via $\text{softmax}(z_t / \tau)$, aplicado diretamente (`ema_alpha = 1.0`). A média móvel exponencial com $\alpha = 0{,}40$ usada até a HLP v6 não tinha fonte e foi removida. A recompensa é a métrica do BARN no sucesso, $-2$ em colisão e em timeout, shaping por potencial e o custo de segurança da LLP com escala $0{,}38$.
    * **Política de Baixo Nível (LLP — MOPPO)**: Política multiobjetivo congelada executada em micro-passos ($0.04\text{ s}$, $25\text{ Hz}$), mapeando o estado local condicionado a $w_t$ em comandos contínuos $(v \in [0, 1{,}0]\text{ m/s}, \omega \in [-1{,}5, 1{,}5]\text{ rad/s})$, sem ré.
 2. **Planejador Online via Costmap 2D Incremental de LiDAR e Crítico Assimétrico**:
    * **Ator (Sem Informação Privilegiada)**: Constrói em GPU um grid de ocupação local ($14.0\text{ m} \times 5.0\text{ m}$, resolução $0.10\text{ m}$) só a partir dos impactos do LiDAR (`mark_hits`, `inflate`, `distance_field`, `descend`), inflado pelo raio inscrito do footprint oficial do Jackal ($0{,}265\text{ m}$, `jackal_navigation/params/costmap_common_params.yaml`), e observa waypoints a cerca de $0{,}5$, $1{,}0$ e $1{,}5\text{ m}$ no caminho de Dijkstra, com o objetivo local a $1\text{ m}$ como no APPLR (Sec. IV-A).
@@ -301,7 +293,7 @@ A política opera por padrão sob **Aprendizado por Reforço Puro**, sem acesso 
 
 #### Rodada final: 3 seeds, mesma receita para LLP e PPO
 
-**Código.** Branch `refactor/consistencia-resultados`. A LLP é a v6 com a suavidade do AMOR (diferenças de 1ª e 2ª ordem do comando aplicado) e o histórico do comando na observação (ablação E2). A HLP soma à recompensa da tarefa o custo de segurança da LLP. A perda CAPS (`algorithms/moppo/caps.py`) foi testada e ficou desligada (`caps_temporal_coef = 0`). Os comandos estão nas subseções 2, 3 e 5 desta seção; a análise de cada decisão está em `docs/DIARIO_TREINOS.md`.
+**Código.** Branch `refactor/consistencia-resultados`. A LLP é a v6 com a suavidade do AMOR (diferenças de 1ª e 2ª ordem do comando aplicado) e o histórico do comando na observação (ablação E2). A HLP soma à recompensa da tarefa o custo de segurança da LLP. A perda CAPS (`algorithms/moppo/caps.py`) foi testada e ficou desligada (`caps_temporal_coef = 0`). Os comandos estão nas subseções 2, 3 e 5 desta seção.
 
 | Componente | Configuração |
 | :--- | :--- |
@@ -371,5 +363,5 @@ uv run python scripts/tools/play_barn.py --world 200 --record-bag bags/barn_worl
 | **Solucionador MOPPO** | `rl_nav/src/rl_nav/algorithms/moppo/moppo.py` | PPO multiobjetivo com crítico vetorial e penalidade LCB opcional nas vantagens |
 | **Planejador Costmap GPU** | `rl_nav/src/rl_nav/tasks/nav/planner.py` | Grade de ocupação incremental via LiDAR e descida de gradiente |
 | **Folgas Analíticas SDF 2D** | `rl_nav/src/rl_nav/tasks/nav/mdp/clearance.py` | Cálculo de distância assinada à pegada retangular do Jackal |
-| **Utilitários e Métricas MORL** | `rl_nav/src/rl_nav/utils/morl_metrics.py` | Métricas formais (EU, MUL) de Alegre et al. (JAAMAS 2026); LCB e amostragem do simplex são adaptações próprias (ver `docs/ATRIBUICAO_E_ORIGEM.md`, Seção O) |
+| **Utilitários e Métricas MORL** | `rl_nav/src/rl_nav/utils/morl_metrics.py` | Métricas formais (EU, MUL) de Alegre et al. (JAAMAS 2026); LCB e amostragem do simplex são adaptações próprias |
 
