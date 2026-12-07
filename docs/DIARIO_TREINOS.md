@@ -981,7 +981,7 @@ O timeout piorou em relação à E2 (balanceado 20,4%, velocidade 12,4%). A term
 - **Suavidade:** o vértice de suavidade (26,2% / 18,2%) cai no meio da fronteira, então w_suav age como um perfil de risco intermediário.
 - **PPO e HLP:** o PPO (23,1% / 24,4%) fica ligeiramente abaixo da curva e domina por pouco (1/3, 2/3, 0), dentro do desvio entre seeds. A HLP (21,2% / 27,6%) fica sobre a fronteira, perto do extremo cauteloso.
 
-## Ablações exploratórias de estagnação (`v7`–`v13` locais, 2026-11-26 a 2026-12-05)
+## Testes exploratórios até a v10 (v7–v13 locais, 2026-11-26 a 2026-12-05)
 
 **Contexto.** Em paralelo à refatoração E2/CAPS, foi conduzida uma trilha exploratória em cópia local do repositório (ainda sobre a base com `spin_penalty` e `action_rate` da v6) para atacar o congelamento diante de passagens estreitas por meio de uma **penalidade contínua por passo** (`StagnationPenalty`, sem encerrar o episódio) e do ajuste do peso de `safety_penalty`.
 
