@@ -569,3 +569,36 @@ def test_ppo_baseline_shares_moppo_training_hyperparameters():
     assert (ppo.max_iterations, ppo.num_steps_per_env) == (moppo.max_iterations, moppo.num_steps_per_env)
     assert ppo.algorithm.class_name != moppo.algorithm.class_name
     assert moppo.algorithm.caps_temporal_coef == 0.0
+
+
+def test_stagnation_penalty_triggers_only_after_window_when_displacement_low():
+    from types import SimpleNamespace
+    import torch
+    from rl_nav.tasks.nav.mdp.rewards import StagnationPenalty
+
+    pos = torch.zeros((2, 3), dtype=torch.float32)
+    env = SimpleNamespace(
+        num_envs=2,
+        device="cpu",
+        scene={"robot": SimpleNamespace(data=SimpleNamespace(root_pos_w=SimpleNamespace(torch=pos)))},
+    )
+    cfg = SimpleNamespace(params={"window_steps": 3, "min_displacement": 0.12})
+    term = StagnationPenalty(cfg, env)
+
+    # Passos 1 e 2: janela ainda incompleta -> penalidade 0 para ambos os ambientes
+    for step in range(2):
+        pos[0, 0] = 0.0
+        pos[1, 0] = 0.10 * (step + 1)
+        out = term(env, window_steps=3, min_displacement=0.12)
+        assert torch.allclose(out, torch.tensor([0.0, 0.0]))
+
+    # Passo 3: env 0 parado (estagnado = 1.0), env 1 deslocou 0.30 m (>= 0.12 -> 0.0)
+    pos[0, 0] = 0.02
+    pos[1, 0] = 0.30
+    out = term(env, window_steps=3, min_displacement=0.12)
+    assert torch.allclose(out, torch.tensor([1.0, 0.0]))
+
+    # Reset seletivo apenas do env 0 limpa a janela dele sem afetar o env 1
+    term.reset(torch.tensor([0]))
+    out_after_reset = term(env, window_steps=3, min_displacement=0.12)
+    assert torch.allclose(out_after_reset, torch.tensor([0.0, 0.0]))
