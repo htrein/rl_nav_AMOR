@@ -14,11 +14,12 @@ import torch
 from typing import TYPE_CHECKING
 
 import isaaclab.utils.math as math_utils
-from isaaclab.managers import SceneEntityCfg
+from isaaclab.managers import ManagerTermBase, SceneEntityCfg
 
 if TYPE_CHECKING:
     from isaaclab.assets import Articulation, RigidObject
     from isaaclab.envs import ManagerBasedRLEnv
+    from isaaclab.managers import RewardTermCfg
     from isaaclab.sensors import RayCaster
 
 
@@ -369,5 +370,53 @@ def potential_shaping(
     return scale * (gamma * phi_next - phi_start)
 
 
+class StagnationPenalty(ManagerTermBase):
+    """Penaliza quando o deslocamento liquido na janela recente fica abaixo de um limiar.
 
+    Mantem um ring buffer em GPU com as posicoes (x, y) dos ultimos ``window_steps``
+    passos. Retorna 1.0 quando estagnado e 0.0 caso contrario (usar com peso negativo).
+    """
 
+    def __init__(self, cfg: RewardTermCfg, env: ManagerBasedRLEnv):
+        super().__init__(cfg, env)
+        self.robot_cfg: SceneEntityCfg = cfg.params.get("robot_cfg", SceneEntityCfg("robot"))
+        self.window_steps: int = int(cfg.params.get("window_steps", 38))  # ~1.52 s a 25 Hz
+        self.min_displacement: float = float(cfg.params.get("min_displacement", 0.08))
+
+        self._pos_history = torch.zeros(
+            (self.num_envs, self.window_steps, 2),
+            device=self.device,
+            dtype=torch.float32,
+        )
+        self._ptr = torch.zeros(self.num_envs, device=self.device, dtype=torch.long)
+        self._filled = torch.zeros(self.num_envs, device=self.device, dtype=torch.long)
+        self._env_indices = torch.arange(self.num_envs, device=self.device, dtype=torch.long)
+
+    def reset(self, env_ids: torch.Tensor | slice | None = None) -> None:
+        if env_ids is None:
+            env_ids = slice(None)
+        self._pos_history[env_ids] = 0.0
+        self._ptr[env_ids] = 0
+        self._filled[env_ids] = 0
+
+    def __call__(
+        self,
+        env: ManagerBasedRLEnv,
+        window_steps: int = 38,
+        min_displacement: float = 0.08,
+        robot_cfg: SceneEntityCfg = SceneEntityCfg("robot"),
+    ) -> torch.Tensor:
+        robot: Articulation = env.scene[robot_cfg.name]
+        curr_xy = robot.data.root_pos_w.torch[:, :2]
+
+        oldest_xy = self._pos_history[self._env_indices, self._ptr]
+        self._pos_history[self._env_indices, self._ptr] = curr_xy
+        self._ptr = (self._ptr + 1) % self.window_steps
+        self._filled = torch.clamp(self._filled + 1, max=self.window_steps)
+
+        displacement = torch.norm(curr_xy - oldest_xy, dim=-1)
+        window_ready = self._filled >= self.window_steps
+        is_stagnant = window_ready & (displacement < self.min_displacement)
+
+        res = is_stagnant.float()
+        return torch.nan_to_num(res, nan=0.0, posinf=0.0, neginf=0.0)
