@@ -19,7 +19,7 @@ class JackalMOPPORunnerCfg(PPORunnerCfg):
 # Termos da tarefa em todos os objetivos: toda preferencia exige chegar ao alvo sem colidir, papel do bonus
 # de sobrevivencia comum a todos os objetivos no AMOR (Alegre et al., SIGGRAPH 2025, Sec. 5). Com objetivos
 # disjuntos (rodada v2) parar maximizava seguranca e suavidade e a LLP congelava para quase todo w.
-BARN_TASK_TERMS = ["progress", "target_reached", "heading_penalty", "alive", "collision_penalty"]
+BARN_TASK_TERMS = ["progress", "target_reached", "heading_penalty", "alive", "collision_penalty", "stagnation_penalty"]
 
 # Escala previa de cada termo diferencial (AMOR, Sec. 5): magnitude media por episodio da tarefa dividida
 # pela do termo, de modo que no vertice de cada objetivo o termo pese o mesmo que a tarefa. Velocidade e
