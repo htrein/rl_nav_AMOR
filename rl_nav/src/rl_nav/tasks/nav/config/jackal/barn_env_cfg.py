@@ -334,7 +334,7 @@ class BarnRewardsCfg(RewardsCfg):
     safety_penalty = RewTerm(
         func=mdp.action_conditioned_safety_penalty,
         params={"safety_margin": 0.25, "horizon_s": 0.8, "num_samples": 4},
-        weight=-2.5,
+        weight=-0.8,
     )
     collision_penalty = RewTerm(
         func=mdp.failure_terminated,
@@ -344,6 +344,11 @@ class BarnRewardsCfg(RewardsCfg):
         func=mdp.excess_speed_near_obstacle_penalty,
         params={"safety_margin": 0.45, "min_safe_speed": 0.25, "max_safe_speed": 1.0, "critical_clearance": 0.05},
         weight=-3.0,
+    )
+    stagnation_penalty = RewTerm(
+        func=mdp.StagnationPenalty,
+        params={"window_steps": 75, "min_displacement": 0.12},
+        weight=-0.50,
     )
     alive = RewTerm(func=mdp.is_alive, weight=-0.15)
 
