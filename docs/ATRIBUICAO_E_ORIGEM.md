@@ -147,7 +147,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
      * Referência: Alegre, L. N., Bazzan, A. L. C., Roijers, D. M., Nowé, A., & Silva, B. C., "Generalized policy improvement for efficient and robust multi-objective reinforcement learning", *Autonomous Agents and Multi-Agent Systems*, 40(12), 2026. https://doi.org/10.1007/s10458-026-09736-w
      * Fundamentação: métricas EU e MUL (Seção 5) e o algoritmo MOTD3 (Apêndice B.4) como baseline off-policy contínuo proposto (não implementado). A amostragem `corner_weights` e a penalidade LCB do MOPPO são apenas inspiradas no paper; ver Seção O.
 * **Decomposição dos $K=3$ objetivos no BARN** (`BARN_OBJECTIVE_TERM_MAPPING` em `moppo_cfg.py`):
-  * **Tarefa, comum aos três objetivos com escala 1** (`BARN_TASK_TERMS`): `progress`, `target_reached`, `heading_penalty`, `alive` e `collision_penalty`. É o papel do bônus de sobrevivência comum a todos os objetivos no AMOR (Sec. 5); com objetivos disjuntos (rodada v2), parar maximizava segurança e suavidade.
+  * **Tarefa, comum aos três objetivos com escala 1** (`BARN_TASK_TERMS`): `progress`, `target_reached`, `heading_penalty`, `alive`, `collision_penalty` e `stagnation_penalty`. É o papel do bônus de sobrevivência comum a todos os objetivos no AMOR (Sec. 5); com objetivos disjuntos (rodada v2), parar maximizava segurança e suavidade.
   * **Velocidade:** tarefa + `forward_vel` × 9,5.
   * **Segurança:** tarefa + (`safety_penalty` + `speed_near_obstacle_penalty`) × 13,7.
   * **Suavidade:** tarefa + (`command_rate` + `command_second_difference`) × 23, os termos $\lVert\mathbf{u}_t-\mathbf{u}_{t-1}\rVert^2$ e $\lVert\mathbf{u}_t-2\mathbf{u}_{t-1}+\mathbf{u}_{t-2}\rVert^2$ de $r^{smooth}$ do AMOR (Tab. 1), com pesos relativos 1,5 e 0,45.
@@ -267,7 +267,7 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
      * `assemble_llp_observation` substitui o termo `last_action` de 3-D da HLP pela última ação de 2-D da LLP e injeta o $\mathbf{w}_t$ recém-processado pela HLP. A dimensão montada (745) precisa ser exatamente a do checkpoint; uma LLP treinada com outras observações é rejeitada.
   5. **Utilidade da HLP com custo de segurança (2026-11-26)**:
      * Referência: Hayes, C. F. et al., "A practical guide to multi-objective reinforcement learning and planning", *Autonomous Agents and Multi-Agent Systems* 36:26, 2022 (DOI 10.1007/s10458-022-09552-y). Em MORL, a preferência do usuário é uma função de utilidade sobre o vetor de recompensas. Aqui, a HLP maximiza uma utilidade fixa do projetista (tarefa mais segurança) escolhendo w dependente do estado.
-     * $c_{\text{seg}}$ reutiliza exatamente os termos `safety_penalty` e `speed_near_obstacle_penalty` do objetivo de segurança da LLP (mesmas funções, parâmetros e pesos, $-2{,}5$ e $-3{,}0$). Nenhuma regra liga w à folga: o custo só existe perto de obstáculos e o treino decide quando vale subir $w_{\text{seg}}$.
+     * $c_{\text{seg}}$ reutiliza exatamente os termos `safety_penalty` e `speed_near_obstacle_penalty` do objetivo de segurança da LLP (mesmas funções, parâmetros e pesos, originalmente $-2{,}5$ e $-3{,}0$; com a recalibração da Seção U, `safety_penalty` passou a $-0{,}8$ mantendo $\lambda = 0{,}38$ sem remensuração). Nenhuma regra liga w à folga: o custo só existe perto de obstáculos e o treino decide quando vale subir $w_{\text{seg}}$.
      * $\lambda = 0{,}38$ (`HLP_SAFETY_COST_SCALE`) segue a regra de escala do AMOR (Alegre et al., SIGGRAPH 2025, Sec. 5) já usada na LLP: $|$tarefa$|$ / $|$segurança$|$ por episódio, $1{,}39 / 3{,}64$, medidos em 20 iterações com $\lambda = 1$ nos mundos de treino.
      * Contribuição própria: a combinação dessa utilidade com a HLP do AMOR e a escolha dos termos. A análise e os resultados estão em `DIARIO_TREINOS.md` (seção "HLP com custo de segurança").
   6. **Taxa de aprendizado fixa da HLP (2026-11-29)**:
@@ -358,6 +358,16 @@ Este documento registra a proveniência dos módulos, formulações analíticas 
      * A remoção do multiplicador assimétrico `3.0 * max_dv` ($7.5\text{ m/s}^2$) em favor da rampa simétrica $|v_t - v_{t-1}| \le a_{\max}\Delta t$ com $a_{\max} = 1.5\text{ m/s}^2$ ($0.15\,g \ll 0.76\,g$) elimina o levantamento das rodas traseiras e garante distância de frenagem total de $v_{\max}^2 / (2 a_{\max}) = 0.33\text{ m} < 0.45\text{ m}$ (`safety_margin` de `excess_speed_near_obstacle_penalty`).
   3. **Regime RL Puro e Penalidades de Suavidade**:
      * `enable_dwa_filter = False`, `enable_recovery = False` e `min_safety_floor = 0.0` desde o início do treinamento (LLP e HLP).
-     * Pesos atuais em `BarnRewardsCfg`: `progress = 8.0`, `forward_vel = 1.5`, `heading_penalty = -1.5`, `target_reached = 150.0`, `alive = -0.15`, `collision_penalty = -120`, `safety_penalty = -2.5`, `speed_near_obstacle_penalty = -3.0`, `command_rate = -1.5` e `command_second_difference = -0.45`, com `gamma = 0.995` e `entropy_coef = 0.001` na LLP MOPPO. A divisão em objetivos está na Seção I.
+     * Pesos atuais em `BarnRewardsCfg`: `progress = 8.0`, `forward_vel = 1.5`, `heading_penalty = -1.5`, `target_reached = 150.0`, `alive = -0.15`, `collision_penalty = -120`, `safety_penalty = -0.8`, `speed_near_obstacle_penalty = -3.0`, `stagnation_penalty = -0.50` (Seção U), `command_rate = -1.5` e `command_second_difference = -0.45`, com `gamma = 0.995` e `entropy_coef = 0.001` na LLP MOPPO. A divisão em objetivos está na Seção I.
 
+---
 
+### U. Penalidade Contínua de Estagnação e Recalibração de Segurança Sem Ré (2026-12-06)
+- **Arquivos**:
+  - `rl_nav/src/rl_nav/tasks/nav/mdp/rewards.py` (`StagnationPenalty`).
+  - `rl_nav/src/rl_nav/tasks/nav/config/jackal/barn_env_cfg.py` (`BarnRewardsCfg.safety_penalty`, `BarnRewardsCfg.stagnation_penalty`).
+  - `rl_nav/src/rl_nav/tasks/nav/config/jackal/agents/moppo_cfg.py` (`BARN_TASK_TERMS`).
+  - `rl_nav/tests/test_moppo.py` (`test_stagnation_penalty_triggers_only_after_window_when_displacement_low`).
+- **Origem**: **Própria** (escolhas empíricas do projeto a partir de ablações sem marcha-atrás no BARN, em contraste com a terminação `stuck` revertida na Seção B, item 8).
+  - `StagnationPenalty`: mantém um *ring buffer* em GPU com as posições $(x, y)$ dos últimos `window_steps = 75` passos (3,0 s a 25 Hz) e aplica penalidade contínua por passo (`weight = -0,50`) enquanto o deslocamento líquido permanecer abaixo de `min_displacement = 0,12 m`, sem encerrar o episódio. Incluída em `BARN_TASK_TERMS` (presente nos 3 objetivos do MOPPO e no baseline PPO).
+  - `safety_penalty.weight`: reduzido de `-2,5` para `-0,8` para evitar que o custo contínuo de proximidade (multiplicado por `SAFETY_SCALE = 13,7`) bloqueie a travessia de corredores estreitos do BARN sem ré.

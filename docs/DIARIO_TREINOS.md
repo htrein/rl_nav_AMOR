@@ -980,3 +980,76 @@ O timeout piorou em relação à E2 (balanceado 20,4%, velocidade 12,4%). A term
 - **Fronteira:** no plano colisão × timeout, 8 das 10 preferências são não dominadas e vão de segurança (19,5% / 33,7%) a velocidade (34,7% / 12,2%). Ficam fora o centro e (2/3, 1/3, 0).
 - **Suavidade:** o vértice de suavidade (26,2% / 18,2%) cai no meio da fronteira, então w_suav age como um perfil de risco intermediário.
 - **PPO e HLP:** o PPO (23,1% / 24,4%) fica ligeiramente abaixo da curva e domina por pouco (1/3, 2/3, 0), dentro do desvio entre seeds. A HLP (21,2% / 27,6%) fica sobre a fronteira, perto do extremo cauteloso.
+
+## Ablações exploratórias de estagnação (`v7`–`v13` locais, 2026-11-26 a 2026-12-05)
+
+**Contexto.** Em paralelo à refatoração E2/CAPS, foi conduzida uma trilha exploratória em cópia local do repositório (ainda sobre a base com `spin_penalty` e `action_rate` da v6) para atacar o congelamento diante de passagens estreitas por meio de uma **penalidade contínua por passo** (`StagnationPenalty`, sem encerrar o episódio) e do ajuste do peso de `safety_penalty`.
+
+**Protocolo das rodadas exploratórias.** Seed única, LLP com 2500 iterações e HLP (sem EMA) com 300 iterações; avaliação nos 50 mundos de teste do BARN com 10 execuções por mundo (`--seed 42`, 500 episódios por linha; logs locais em `rl_nav_AMOR/rl_nav/logs/barn_eval/v*_10`). Por consultarem o split `test` durante a busca de pesos, serviram apenas como triagem para escolher uma única configuração a ser portada e validada no protocolo oficial de 3 seeds.
+
+**Configurações testadas** (demais pesos iguais aos da v6: `progress = 8,0`, `target_reached = 150`, `heading = -1,5`, `alive = -0,15`, `action_rate = -0,25`):
+
+| Rodada | Ré (`v_min`) | `safety` | `speed_near` | `collision` | `forward_vel` | `spin` | `stagnation` (`w` / `d` / peso) |
+|---|---|---|---|---|---|---|---|
+| `v7_s1` (11-26) | −0,3 m/s | 0,0 | −3,0 | −120 | 1,5 | −0,45 | 38 / 0,08 m / −0,25 |
+| `v8_s1` (11-26) | −0,3 m/s | −0,8 | −3,0 | −120 | 1,5 | −0,45 | 38 / 0,08 m / −0,25 |
+| `v9_sem_re` (11-29) | 0,0 | −0,8 | −3,0 | −120 | 1,5 | −0,45 | 38 / 0,08 m / −0,25 |
+| **`v10_sem_re` (11-30)** | **0,0** | **−0,8** | **−3,0** | **−120** | **1,5** | **−0,15** | **75 / 0,12 m / −0,50** |
+| `v11_sem_re` (12-01) | 0,0 | −1,2 | −4,5 | −120 | 1,5 | −0,15 | 75 / 0,12 m / −0,35 |
+| `v12_sem_re` (12-05) | 0,0 | −1,0 | −3,5 | −120 | 1,5 | −0,15 | 75 / 0,12 m / −0,35 |
+| `v13_sem_re` (12-05) | 0,0 | −0,8 | −3,0 | −180 | 1,0 | −0,15 | 75 / 0,12 m / −0,50 |
+
+**Resultados parciais** (sucesso / colisão / timeout em %, 10 execuções por mundo; `S_BARN` do balanceado):
+
+| Rodada | Balanceado | Velocidade `(1,0,0)` | Segurança `(0,1,0)` | Suavidade `(0,0,1)` | HLP + LLP | `S_BARN` (bal) |
+|---|---|---|---|---|---|---|
+| `v7_s1` | 54,4 / 44,6 / 1,0 | 55,2 / 43,6 / 1,2 | 53,2 / 44,6 / 2,2 | 58,8 / 41,0 / 0,2 | — | 0,268 |
+| `v8_s1` | 55,6 / 32,0 / 12,4 | 53,8 / 32,2 / 14,0 | 55,8 / 28,2 / 16,0 | 59,4 / 27,8 / 12,8 | 56,4 / 28,2 / 15,4 | 0,266 |
+| `v9_sem_re` | 48,6 / 32,8 / 18,6 | 49,6 / 35,0 / 15,4 | 49,4 / 27,4 / 23,2 | 51,0 / 30,0 / 19,0 | 49,4 / 30,4 / 20,2 | 0,237 |
+| **`v10_sem_re`** | **59,2 / 39,8 / 1,0** | **59,4 / 40,2 / 0,4** | **61,6 / 37,6 / 0,8** | **55,8 / 41,6 / 2,6** | **57,4 / 41,4 / 1,2** | **0,285** |
+| `v11_sem_re` | 56,0 / 27,4 / 16,6 | 55,0 / 35,8 / 9,2 | 44,0 / 19,8 / 36,2 | 52,4 / 35,6 / 12,0 | 48,6 / 33,4 / 18,0 | 0,275 |
+| `v12_sem_re` | 47,2 / 32,2 / 20,6 | 48,2 / 30,6 / 21,2 | 46,6 / 31,0 / 22,4 | 52,0 / 28,8 / 19,2 | 49,4 / 31,4 / 19,2 | 0,231 |
+| `v13_sem_re` | 50,8 / 32,0 / 17,2 | 51,0 / 31,4 / 17,6 | 45,2 / 35,2 / 19,6 | 48,8 / 33,2 / 18,0 | 50,8 / 32,0 / 17,2 | 0,250 |
+
+**Leitura e por que a escolha foi a `v10`:**
+1. **`v7` → `v8` (com ré):** zerar `safety_penalty` na `v7` eliminou os timeouts (`0,2–2,2%`), mas deixou as colisões em ~44% e anulou a diferença entre `vel` e `seg`. Religar `safety_penalty = -0,8` na `v8` baixou a colisão para `28–32%` e recuperou o contraste de segurança, mantendo `55,6–59,4%` de sucesso.
+2. **`v8` → `v9` (remoção da ré):** para respeitar o envelope cinemático sem marcha-atrás do projeto (`v_min = 0`), retirar a ré com os pesos da `v8` derrubou o sucesso em ~7 pp (`55,6% → 48,6%` no balanceado; `56,4% → 49,4%` na HLP) e elevou os timeouts para `15–23%`. A janela curta de estagnação (`1,52 s`, peso `-0,25`) não bastava para vencer o medo de entrar em corredores estreitos.
+3. **`v9` → `v10` (ponto de virada):** ampliar a janela da `StagnationPenalty` para `75` passos (`3,0 s`), limiar `0,12 m` e peso `-0,50` (com `spin_penalty` reduzido para facilitar manobras no lugar) derrubou os timeouts para `0,4–2,6%` e elevou o sucesso para `59,2%` no balanceado, `61,6%` em segurança (`S_BARN = 0,294`, `T_APPLR = 33,9 s`) e `57,4%` na HLP.
+4. **`v11`, `v12` e `v13` (tentativas de reduzir colisões da `v10`):** como a `v10` elevou as colisões para `38–42%`, três variações buscaram um meio-termo mais seguro:
+   - `v11` (`safety = -1,2`, `speed_near = -4,5`, `stagnation = -0,35`) reduziu colisão (`27,4%` no balanceado, `19,8%` em segurança), mas devolveu o travamento (`36,2%` de timeout em `seg`, `16,6%` em `bal`) e derrubou a HLP para `48,6%`.
+   - `v12` (`safety = -1,0`, `speed_near = -3,5`, `stagnation = -0,35`) ficou no pior dos dois mundos: ~`20%` de timeout em todos os vértices e sucesso de apenas `47–52%`.
+   - `v13` (pesos da `v10`, mas com `collision_penalty = -180` e `forward_vel = 1,0`) restaurou o equilíbrio de risco que favorece congelar (`17–20%` de timeout) e derrubou o sucesso para `45–51%`.
+5. **Decisão de porte:** entre todas as variantes sem ré, a **`v10`** foi a única que eliminou o congelamento sem sacrificar o sucesso da LLP nem da HLP. Por isso foi escolhida para o porte cirúrgico na branch `refactor/consistencia-resultados` (mantendo a suavidade AMOR da E2, `command_rate = -1,5` e `command_second_difference = -0,45`, e levando apenas `StagnationPenalty` e `safety_penalty = -0,8`) para validação limpa em 3 seeds abaixo.
+
+## Rodada final (variante anti-estagnação `v10`): `safety_penalty = -0,8` + `StagnationPenalty`, 3500 iterações, 3 seeds (2026-12-06 a 2026-12-07)
+
+**Motivação.** Na rodada final anterior, a terminação `stuck` já havia sido revertida por criar uma saída terminal barata (rodada "causas"), e o vértice de segurança continuava travando em 33,7% de timeout (27,6% na HLP, 20,7% no balanceado). Em ablações exploratórias locais sem ré (rotuladas `v8`–`v13`), reduzir `safety_penalty` de `-2,5` para `-0,8` e usar uma penalidade **contínua por passo** de estagnação (`StagnationPenalty`, sem encerrar o episódio) derrubou os timeouts para menos de 3% em 1 seed (`v10`).
+
+**Mudanças sobre a rodada final (commit `ccbfcf6`):**
+- `mdp/rewards.py`: reintroduzida `StagnationPenalty` (deslocamento líquido `< 0,12 m` em `75` passos / 3,0 s, retorna `1,0` enquanto estagnado).
+- `barn_env_cfg.py`: `safety_penalty.weight` passa de `-2,5` para `-0,8` (também herdado pela utilidade de segurança da HLP, mantendo `HLP_SAFETY_COST_SCALE = 0,38`); adicionado `stagnation_penalty` com peso `-0,50`. Mantidos `command_rate = -1,5` e `command_second_difference = -0,45`.
+- `moppo_cfg.py`: `"stagnation_penalty"` incluído em `BARN_TASK_TERMS` (entra nos 3 objetivos da LLP e no baseline PPO).
+- **Limitação de protocolo (Regra 3):** a combinação `v10` foi selecionada a partir de ablações locais anteriores que consultaram o split `test`. Após o porte para esta branch, foi feita apenas uma verificação curta de 300 iterações (timeout de treino em 1,9%) e a rodada de 3 seeds rodou sem ajustes adicionais.
+
+**Receita.** Mesmo pipeline de 3 seeds (`1`, `2`, `3`) da rodada final: LLP MOPPO e PPO com 3500 iterações, HLP com 600 iterações, avaliação nos 50 mundos de teste com `--seed 1` (40 execuções por mundo em PPO, LLP balanceado e HLP; 10 nos vértices e na grade de Pareto). Scripts e logs em `rl_nav/logs/pipeline_logs/`.
+
+**Resultado (terminou em 2026-12-07, 8h44).** Média ± desvio entre as 3 seeds, 50 mundos de teste. Tabelas em `logs/barn_results_final{.csv,.md,_por_seed.csv}`. Testes de Wilcoxon pareados por mundo sobre a média das 3 seeds.
+
+| Política | Sucesso | Colisão | Timeout | T_APPLR (s) | Jerk angular |
+|---|---|---|---|---|---|
+| PPO | 39,7 ± 24,6% | 52,5 ± 31,5% | 7,8 ± 8,9% | 46,7 ± 14,9 | 29,2 ± 8,7 |
+| LLP balanceado (40 execuções) | 55,9 ± 4,2% | 39,0 ± 0,8% | 5,1 ± 5,0% | 37,1 ± 2,4 | 45,8 ± 4,1 |
+| HLP + LLP | 54,6 ± 5,3% | 38,0 ± 1,9% | 7,3 ± 7,0% | 37,9 ± 3,1 | 44,8 ± 4,7 |
+| Vértice velocidade (10) | 53,5 ± 2,2% | 43,7 ± 1,2% | 2,7 ± 1,6% | 38,4 ± 1,4 | 44,9 ± 4,9 |
+| Vértice segurança (10) | 54,0 ± 5,5% | 37,5 ± 3,7% | 8,5 ± 7,4% | 38,4 ± 3,5 | 45,2 ± 5,0 |
+| Vértice suavidade (10) | 55,1 ± 4,0% | 41,0 ± 2,0% | 3,9 ± 2,0% | 37,5 ± 2,2 | 45,8 ± 3,5 |
+
+- **Ganho de sucesso e queda de timeout (em troca de colisões):** frente à rodada final anterior, o sucesso sobe de 53,1% para 55,9% na LLP balanceada, de 51,2% para 54,6% na HLP e de 46,8% para 54,0% no vértice de segurança; no tercil difícil, o MOPPO balanceado sobe de 38,4% para 46,1% e a HLP de 36,7% para 43,9%. Os timeouts caem de 12–34% para 2,7–8,5%, enquanto as colisões sobem para 37,5–43,7% porque o robô tenta atravessar passagens onde antes congelava. Na seed 3 houve retorno parcial ao regime cauteloso (timeouts de 10,9% no balanceado e 15,4% na HLP).
+- **PPO colapsa na seed 2:** o Wilcoxon global favorece LLP balanceado (`p < 0,001`) e HLP (`p < 0,001`) contra o PPO, mas a diferença é puxada pela seed 2 do PPO, que colapsou para 11,3% de sucesso e 88,5% de colisão. Nas seeds 1 e 3, o PPO fez 52,4% e 55,4% (média 53,9%), no mesmo patamar da LLP.
+- **Velocidade contra segurança funciona, com contraste menor:** do vértice de velocidade ao de segurança, a colisão cai 14,2% (`43,7%` para `37,5%`, `p = 0,009`) e o timeout sobe de 2,7% para 8,5% (`p = 0,001`), na mesma direção em todas as seeds, mas com amplitude menor que na rodada anterior (−44%) por causa da redução de `safety_penalty`.
+- **Suavidade segue sem efeito:** de `w_vel` para `w_suav`, o jerk linear varia +0,7% (`p = 0,43`) e o angular sobe +2,0% (`p = 0,002`). O critério fixado antes (redução de 10% com `p < 0,05`) não é cumprido; o jerk varia mais entre seeds do que entre vértices.
+- **HLP contra o balanceado:** sucesso (`54,6%` vs `55,9%`, `p = 0,22`) e colisão (`38,0%` vs `39,0%`, `p = 0,60`) empatam; o timeout sobe de 5,1% para 7,3% (`p = 0,008`). Nos episódios de sucesso, `ρ(w_seg, folga) = +0,40 / +0,76 / +0,30` nas seeds 1 / 2 / 3 (média `+0,49 ± 0,25`), com `w_seg` menor em trechos estreitos (`0,21`) do que no aberto (`0,46`).
+
+**Fronteira de Pareto (2026-12-07, 9h53–11h40).** Grade de 10 pontos (passo 1/3 no simplex), 10 execuções por mundo nas 3 seeds, salva em `rl_nav/media/pareto_barn_v10.pdf`.
+- **Fronteira:** 7 das 10 preferências são não dominadas no plano sem colisão × sem timeout, indo de velocidade (56,3% / 97,3%) até `(0,33; 0,67; 0,0)` (63,9% / 93,0%). O centro `(0,33; 0,33; 0,33)` fica sobre a fronteira (61,3% / 94,9%), enquanto `(0,67; 0,33; 0,0)`, `(0,0; 0,67; 0,33)` e o vértice puro de segurança `(0, 1, 0)` (62,5% / 91,5%) ficam dominados.
+- **PPO e HLP:** a HLP (62,0% sem colisão / 92,7% sem timeout) fica ligeiramente abaixo da fronteira (dominada por `(0,33; 0,67; 0,0)` e `(0,0; 0,33; 0,67)`). O PPO (47,5% / 92,2%) fica bem abaixo devido ao colapso na seed 2.
